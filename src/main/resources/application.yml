@@ -43,7 +43,7 @@ server:
     include-stacktrace: never
   compression:
     enabled: true
-  port: ${PORT:8081}
+  port: ${PORT:8093}
   servlet:
     session:
       cookie:

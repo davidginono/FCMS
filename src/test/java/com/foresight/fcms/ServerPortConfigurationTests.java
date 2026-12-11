@@ -11,13 +11,13 @@ import java.io.IOException;
 
 class ServerPortConfigurationTests {
     @Test
-    void defaultsTo8081AndAcceptsADeploymentOverride() throws IOException {
+    void defaultsTo8093AndAcceptsADeploymentOverride() throws IOException {
         var environment = new MockEnvironment();
         var configuration = new YamlPropertySourceLoader()
                 .load("application", new ClassPathResource("application.yml"));
         configuration.forEach(environment.getPropertySources()::addLast);
 
-        assertEquals("8081", environment.getRequiredProperty("server.port"));
+        assertEquals("8093", environment.getRequiredProperty("server.port"));
         environment.setProperty("PORT", "9191");
         assertEquals("9191", environment.getRequiredProperty("server.port"));
     }
