@@ -42,7 +42,7 @@ $env:FCMS_BACKUP_INTERVAL='10000'
 mvn spring-boot:run
 ```
 
-The application starts at http://localhost:8080.
+The application starts at http://localhost:8081 by default. Set `PORT` to use another port.
 
 Or start an isolated PostgreSQL container on port 55432:
 
