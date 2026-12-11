@@ -129,7 +129,7 @@ public enum ClientCategory {
     }
 
     public boolean isOperationalStatusSupported() {
-        return this != OTHERS;
+        return true;
     }
 
     public boolean isContractOnCreate() {

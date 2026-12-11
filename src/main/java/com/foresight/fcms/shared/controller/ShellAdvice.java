@@ -38,8 +38,17 @@ public class ShellAdvice {
             m.addAttribute("administrationWorkspace", actor.has("workspace.admin"));
             var routes =
                     java.util.Map.ofEntries(
+                            java.util.Map.entry("/overview", "nav.overview"),
                             java.util.Map.entry("/accounting/accounts", "gl.accounts"),
+                            java.util.Map.entry("/accounting/config/periods", "period.title"),
+                            java.util.Map.entry("/accounting/depreciation", "depreciation.title"),
                             java.util.Map.entry("/accounting/journals", "gl.journals"),
+                            java.util.Map.entry(
+                                    "/accounting/vouchers/receipts", "voucher.register.RECEIPT"),
+                            java.util.Map.entry(
+                                    "/accounting/vouchers/payments", "voucher.register.PAYMENT"),
+                            java.util.Map.entry(
+                                    "/accounting/vouchers/journals", "voucher.register.JOURNAL"),
                             java.util.Map.entry("/accounting/sources", "gl.sources"),
                             java.util.Map.entry(
                                     "/accounting/config/activities", "config.activities"),
@@ -52,28 +61,30 @@ public class ShellAdvice {
                             java.util.Map.entry("/leaves", "nav.leaves"),
                             java.util.Map.entry("/staff-reports", "nav.staffReports"),
                             java.util.Map.entry("/admin/users", "nav.users"),
+                            java.util.Map.entry("/backups", "nav.backups"),
                             java.util.Map.entry("/account", "nav.account"),
                             java.util.Map.entry("/finance/petty-cash", "nav.petty"),
-                            java.util.Map.entry("/finance/cloud-backup", "nav.cloud"),
                             java.util.Map.entry("/finance/bulk-sms", "nav.bulk"),
-                            java.util.Map.entry("/clients/saccos", "client.category.saccos"),
-                            java.util.Map.entry("/clients/amcos", "client.category.amcos"),
-                            java.util.Map.entry("/clients/unions", "client.category.unions"),
-                            java.util.Map.entry(
-                                    "/clients/microfinance",
-                                    "client.category.microfinance_clients"),
-                            java.util.Map.entry(
-                                    "/clients/others", "client.category.other_clients"));
+                            java.util.Map.entry("/catalog/client-types","catalog.client-types"),
+                            java.util.Map.entry("/catalog/services","catalog.services"),
+                            java.util.Map.entry("/reports/services","catalog.reports"));
+            var path = req.getServletPath();
             routes.entrySet().stream()
-                    .filter(e -> req.getServletPath().startsWith(e.getKey() + "/"))
+                    .filter(e -> path.equals(e.getKey()) || path.startsWith(e.getKey() + "/"))
+                    .sorted(java.util.Comparator.comparingInt(
+                            (java.util.Map.Entry<String, String> e) -> e.getKey().length()).reversed())
                     .findFirst()
                     .ifPresent(
                             e -> {
+                                boolean collection = path.equals(e.getKey()) && req.getMethod().equals("GET");
                                 m.addAttribute("breadcrumbUrl", e.getKey());
+                                m.addAttribute("breadcrumbParentAllowed", !e.getKey().startsWith("/accounting/") || actor.has("workspace.accounting") || e.getKey().equals("/accounting/statements") && actor.has("accounting.report"));
                                 m.addAttribute("breadcrumbLabel", e.getValue());
+                                m.addAttribute("breadcrumbCollection", collection);
+                                m.addAttribute("breadcrumbAccountGroups", collection && path.equals("/accounting/accounts"));
                                 m.addAttribute(
                                         "breadcrumbCurrent",
-                                        uri.endsWith("/new")
+                                        collection || path.equals("/accounting/depreciation") ? e.getValue() : path.equals(e.getKey()) || path.endsWith("/new")
                                                 ? "common.create"
                                                 : uri.endsWith("/edit") || uri.endsWith("/password")
                                                         ? "common.edit"

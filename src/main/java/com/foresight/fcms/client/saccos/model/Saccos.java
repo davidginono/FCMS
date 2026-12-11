@@ -33,7 +33,7 @@ public class Saccos {
     @Column(name = "saccos_name", nullable = false)
     private String saccosName;
 
-    @Column(name = "entry_date", nullable = false)
+    @Column(name = "entry_date")
     private LocalDate entryDate;
 
     @Column(name = "expire_date")
@@ -99,9 +99,6 @@ public class Saccos {
     @Column(name = "invoice_status", nullable = false, length = 20)
     private String invoiceStatus = "NO";
 
-    @Column(nullable = false)
-    private boolean visible = true;
-
     @ManyToOne
     @JoinColumn(name = "client_status_id")
     private ClientStatus status;
@@ -153,7 +150,7 @@ public class Saccos {
     }
 
     public BigDecimal getAmountRemaining() {
-        return annualFee.subtract(amount);
+        return annualFee.subtract(amount).subtract(withholdingTax);
     }
 
     public LocalDate getDatePaid() {
@@ -220,10 +217,6 @@ public class Saccos {
         return invoiceStatus;
     }
 
-    public boolean isVisible() {
-        return visible;
-    }
-
     public ClientStatus getStatus() {
         return status;
     }
@@ -272,17 +265,11 @@ public class Saccos {
         this.invoiceStatus = form.getInvoiceStatus();
         this.status = status;
         this.financialYear = financialYear;
-        this.visible = true;
         Instant now = Instant.now();
         if (createdAt == null) {
             createdAt = now;
         }
         updatedAt = now;
-    }
-
-    public void hide() {
-        visible = false;
-        updatedAt = Instant.now();
     }
 
     private BigDecimal zeroIfNull(BigDecimal value) {

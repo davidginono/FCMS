@@ -1,9 +1,9 @@
 <%@ page contentType="text/html; charset=UTF-8" pageEncoding="UTF-8" %>
 <%@ include file="/WEB-INF/jsp/shared/header.jspf" %>
 <%@ taglib prefix="ui" tagdir="/WEB-INF/tags" %>
-<link rel="stylesheet" href="<c:url value='/css/accounting-entry.css?v=20261118-split2'/>">
-<section class="erp-table-wrap" data-resource-table="${resourceKey}" data-config-register="activities" data-table-selection="single" data-table-page-size="${query.size}" data-table-page-size-options="10 25 50 100">
- <div class="app-table-titlebar"><h2><spring:message code="config.activities"/></h2><div class="app-table-toolbar">
+<link rel="stylesheet" href="<c:url value='/css/accounting-entry.css?v=20261118-breadcrumbs1'/>">
+<section class="register-full-page erp-table-wrap" data-resource-table="${resourceKey}" data-config-register="activities" data-table-selection="single" data-table-page-size="${query.size}" data-table-page-size-options="10 25 50 100">
+ <div class="app-table-titlebar"><h1><spring:message code="config.activities"/></h1><div class="app-table-toolbar">
   <button type="button" class="app-btn btn-neutral" data-table-command data-config-command="open" disabled><spring:message code="common.view"/></button>
   <button type="button" class="app-btn btn-neutral" data-table-command data-config-command="transactions" disabled><spring:message code="config.transactions"/></button>
   <c:if test="${permissions.contains('accounting.setup')}"><button type="button" class="app-btn btn-neutral" data-table-command data-config-command="edit" disabled><spring:message code="common.edit"/></button><button type="button" class="app-btn btn-neutral" data-table-command data-config-command="state" data-activate="<spring:message code='common.activate'/>" data-deactivate="<spring:message code='common.deactivate'/>" disabled><spring:message code="common.deactivate"/></button><a class="app-btn btn-launch" data-config-open href="<c:url value='/accounting/config/activities?create=true'/>"><spring:message code="config.activity.create"/></a></c:if>

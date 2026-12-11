@@ -144,7 +144,7 @@ public class ClientCategoryCompatibilityController {
         ClientCategory category = categoryFromPrintPath(request.getRequestURI());
         addYear(redirectAttributes, financialYearId, null);
         addStatus(redirectAttributes, status);
-        return "redirect:" + category.getRoute() + "/export.csv";
+        return "redirect:" + category.getRoute() + "/export.xlsx";
     }
 
     private String redirect(ClientCategory category) {

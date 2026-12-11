@@ -74,6 +74,8 @@ public class JournalsController {
         m.addAttribute("voucherDocument", document);
         m.addAttribute("journal", document.journal());
         m.addAttribute("voucherHeader",vouchers.header(id).orElse(null));
+        var header=(VoucherService.Header)m.getAttribute("voucherHeader");
+        if(header!=null)m.addAttribute("breadcrumbCurrentText",header.number());
         m.addAttribute("voucherRows",vouchers.rows(id));
         m.addAttribute("voucherKind",document.journal().kind());
         m.addAttribute("voucherRoute",VoucherService.route(document.journal().kind()));
@@ -81,6 +83,7 @@ public class JournalsController {
         m.addAttribute("actionBase","/accounting/journals/"+id);
         m.addAttribute("sourceBinding", bindings.forJournal(id).orElse(null));
         m.addAttribute("sourceReviewAllowed", bindings.canReview(id));
+        m.addAttribute("retiredSource",journals.retiredSource(id));
         m.addAttribute("requestKey", java.util.UUID.randomUUID());
         return "accounting/vouchers/details";
     }

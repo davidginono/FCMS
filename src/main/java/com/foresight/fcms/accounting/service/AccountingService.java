@@ -179,6 +179,30 @@ public class AccountingService {
         return parent;
     }
 
+    @Transactional
+    public java.util.Map<Long,String> serviceAccounts(Long[] ids) {
+        access.require("accounting.read");
+        if(ids.length>32) throw new IllegalArgumentException("error.invalid");
+        return db.query("""
+            select a.id,a.classification from gl_accounts a where a.id=any(?) and active and depth=4 and not cash_account
+            and classification in ('ASSET','INCOME','EXPENSE')
+            and (classification<>'ASSET' or not exists(select 1 from gl_lines l where l.account_id=a.id)
+              or exists(select 1 from fcms_catalog_fields f where f.account_id=a.id)
+              or exists(select 1 from gl_activities g where g.receivable_account_id=a.id))
+            order by a.id for update
+            """,rs -> {
+                var allowed=new java.util.HashMap<Long,String>();
+                while(rs.next()) allowed.put(rs.getLong(1),rs.getString(2));
+                return allowed;
+            },(Object)ids);
+    }
+
+    @Transactional(readOnly=true)
+    public long cashGroup() {
+        access.require("accounting.read");
+        return db.queryForObject("select id from gl_accounts where code='111000' and active",Long.class);
+    }
+
     @Transactional(readOnly = true)
     public Account account(long id) {
         access.require("accounting.read");
@@ -195,7 +219,7 @@ public class AccountingService {
     @Transactional(readOnly = true)
     public ChoicePage<Choice> choices(String search, int page, boolean posting, String parentMode) {
         access.require("accounting.read");
-        if (!Set.of("", "GROUP", "POSTING").contains(parentMode) || posting && !parentMode.isEmpty())
+        if (!Set.of("", "GROUP", "POSTING","TEMPLATE","SERVICE").contains(parentMode) || posting && !parentMode.isEmpty())
             throw new IllegalArgumentException("error.invalid");
         if (search == null || search.length() > 100 || page < 0 || page > 1000)
             throw new IllegalArgumentException("error.invalid");
@@ -203,7 +227,9 @@ public class AccountingService {
                 db.query(
                         "select id,code||' '||name,depth,classification,normal_balance from"
                                 + " gl_accounts where active and "
-                                + (posting ? "depth=4" : "GROUP".equals(parentMode) ? "depth<3" : "POSTING".equals(parentMode) ? "depth=3" : "depth<4")
+                                + ("TEMPLATE".equals(parentMode) ? "(code='111000' or (depth=4 and not cash_account))"
+                                   : "SERVICE".equals(parentMode) ? "depth=4 and not cash_account and classification in ('ASSET','INCOME','EXPENSE')"
+                                   : posting ? "depth=4" : "GROUP".equals(parentMode) ? "depth<3" : "POSTING".equals(parentMode) ? "depth=3" : "depth<4")
                                 + " and lower(code||' '||name) like ? escape '!' order by code,id"
                                 + " limit 26 offset ?",
                         (r, n) ->
@@ -267,7 +293,8 @@ public class AccountingService {
         }
         p = creationParent(p.id(), f.getMode());
         int depth = p.depth() + 1;
-        if (f.getCashAccount() && (depth != 4 || !p.classification().equals("ASSET")))
+        if(depth==4 && "111000".equals(p.code())) f.setCashAccount(true);
+        if (f.getCashAccount() && (depth != 4 || !"111000".equals(p.code())))
             throw new FieldValidationException("accounting.error.cashAccount", "cashAccount");
         String code = f.getCode();
         if (!code.startsWith(p.code().substring(0, p.depth()))
@@ -300,7 +327,7 @@ public class AccountingService {
     public void accountState(long id, long version, boolean active) {
         var actor = access.require("accounting.setup");
         var row = account(id);
-        if (row.depth() == 1) throw new IllegalArgumentException("error.invalid");
+        if (row.depth() == 1 || "111000".equals(row.code())) throw new IllegalArgumentException("error.invalid");
         if (db.update(
                         "update gl_accounts set active=?,version=version+1 where id=? and"
                                 + " version=?",

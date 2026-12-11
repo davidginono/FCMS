@@ -1,21 +1,26 @@
 package com.foresight.fcms.accounting.view;
 
-import com.lowagie.text.*;
-import com.lowagie.text.pdf.*;
-
+import com.foresight.fcms.shared.view.InvoiceStationery;
+import com.lowagie.text.DocumentException;
+import com.lowagie.text.Element;
+import com.lowagie.text.Document;
+import com.lowagie.text.pdf.PdfPageEventHelper;
+import com.lowagie.text.pdf.PdfTemplate;
+import com.lowagie.text.pdf.PdfWriter;
 import java.awt.Color;
+import java.io.ByteArrayOutputStream;
 import java.io.IOException;
-import java.util.*;
+import java.io.OutputStream;
+import java.util.ArrayList;
 import java.util.List;
 
-/** Microfinance VoucherPdfDocument geometry, adapted to the installed OpenPDF API. */
-public final class VoucherStationery {
+/** Voucher data on the original FCMS sales stationery, including its continuation pages. */
+public final class VoucherStationery extends InvoiceStationery {
     public record Field(String label, String value) {}
 
     public record Source(
             String title,
             String institution,
-            String branch,
             String number,
             String status,
             List<Field> header,
@@ -24,7 +29,6 @@ public final class VoucherStationery {
             String detailsTitle,
             List<Field> details,
             List<String> columns,
-            float[] widths,
             List<List<String>> rows,
             String wordsLabel,
             String words,
@@ -34,388 +38,194 @@ public final class VoucherStationery {
             String postingLabel,
             List<Field> posting,
             String pageLabel,
-            String continued,
-            byte[] logo,
             String methodLabel,
             List<Field> methods) {}
 
-    private static final float LEFT = 22, RIGHT = 573, WIDTH = 551;
-    private final Document document;
-    private final PdfWriter writer;
-    private final BaseFont font;
+    private record Item(List<String> cells, List<List<String>> text, int height) {}
+
+    private static final float MAX_TABLE_BOTTOM = 160, MIN_TABLE_HEIGHT = 40, STEP = 5.2f;
     private final Source source;
-    private final Image logo;
-    private PdfContentByte stream;
-    private float y;
-    private int pages;
+    private final float[] columns;
+    private final int amountColumn;
+    private final List<PdfTemplate> pageNumbers = new ArrayList<>();
+    private float tableBottom;
+    private int remainingLines;
+    private boolean printingRows;
 
-    public VoucherStationery(Document document, PdfWriter writer, BaseFont font, Source source)
-            throws IOException {
-        this.document = document;
-        this.writer = writer;
-        this.font = font;
+    private VoucherStationery(Source source, OutputStream output) throws IOException, DocumentException {
+        super(source.title(), source.header().getFirst().label(), source.number(), output);
         this.source = source;
-        try {
-            logo = source.logo() == null ? null : Image.getInstance(source.logo());
-        } catch (BadElementException failure) {
-            throw new IOException("Invalid stationery logo", failure);
+        amountColumn = source.columns().size() == 3 ? 2 : 3;
+        columns = amountColumn == 2 ? new float[] {19,138.5f,39.5f} : new float[] {19,68,52,29,29};
+        writer.setPageEvent(new PdfPageEventHelper() {
+            @Override
+            public void onCloseDocument(PdfWriter writer, Document document) {
+                for (int i = 0; i < pageNumbers.size(); i++) {
+                    String page = source.pageLabel() + " " + (i + 1) + " / " + pageNumbers.size();
+                    var marker = pageNumbers.get(i);
+                    marker.beginText();
+                    marker.setColorFill(new Color(70, 70, 70));
+                    marker.setFontAndSize(face(page, italic), 6.5f);
+                    marker.setTextMatrix((70 - width(page, italic, 6.5f)) * MM, 3 * MM);
+                    marker.showText(page);
+                    marker.endText();
+                }
+            }
+        });
+    }
+
+    public static byte[] render(Source source) {
+        try (var out = new ByteArrayOutputStream()) {
+            var page = new VoucherStationery(source, out);
+            var items = source.rows().stream().map(page::wrapItem).toList();
+            page.remainingLines = items.stream().mapToInt(Item::height).sum();
+            page.start();
+            page.printingRows = true;
+            page.itemsHeader();
+            for (var item : items) page.printItem(item);
+            page.printingRows = false;
+            page.y = page.tableBottom + 6;
+            page.closing();
+            page.finish();
+            return out.toByteArray();
+        } catch (IOException | DocumentException exception) {
+            throw new IllegalStateException("Voucher generation failed", exception);
         }
     }
 
-    public void write() throws IOException {
-        var footers = new ArrayList<PdfTemplate>();
-        writer.setPageEvent(
-                new PdfPageEventHelper() {
-                    @Override
-                    public void onEndPage(PdfWriter w, Document d) {
-                        var footer = w.getDirectContent().createTemplate(595.27563f, 40);
-                        footers.add(footer);
-                        w.getDirectContent().addTemplate(footer, 0, 0);
-                    }
+    @Override
+    protected void continuation() {
+        if (printingRows) itemsHeader();
+    }
 
-                    @Override
-                    public void onCloseDocument(PdfWriter w, Document d) {
-                        for (int n = 0; n < footers.size(); n++) {
-                            stream = footers.get(n);
-                            try {
-                                text(source.number() + " | " + source.status(), LEFT, 24, 7, false);
-                                right(
-                                        source.pageLabel() + " " + (n + 1) + " / " + footers.size(),
-                                        RIGHT,
-                                        24,
-                                        7,
-                                        false);
-                            } catch (IOException failure) {
-                                throw new IllegalStateException(
-                                        "Voucher footer generation failed", failure);
-                            }
-                        }
-                    }
-                });
-        page(false);
+    @Override
+    protected String footerNote() {
+        return source.institution() + "  |  " + source.status();
+    }
+
+    @Override
+    protected void footer() {
+        super.footer();
+        var marker = cb.createTemplate(70 * MM, 6 * MM);
+        cb.addTemplate(marker, 133 * MM, 5.5f * MM);
+        pageNumbers.add(marker);
+    }
+
+    private void itemsHeader() {
+        var left = new ArrayList<Field>();
+        source.party().stream().filter(field -> !field.value().isBlank()).limit(1).forEach(left::add);
+        var right = new ArrayList<>(source.header().subList(1, source.header().size()));
+        source.details().stream().filter(field -> !field.value().contains("\n"))
+                .filter(field -> !field.label().equals(source.header().get(1).label()) && !field.value().isBlank())
+                .filter(field -> width(field.label() + ": " + field.value(), regular, 9) < 69)
+                .limit(1).forEach(right::add);
+        float leftEnd = shortBox(6, 123, source.partyTitle(), left);
+        float rightEnd = shortBox(131, 72, source.detailsTitle(), right);
+        y = Math.max(leftEnd, rightEnd) + 4;
+        tableBottom = Math.min(MAX_TABLE_BOTTOM, y + Math.max(MIN_TABLE_HEIGHT, 11.4f + remainingLines * STEP));
+        tableFrame(y, tableBottom, columns, amountColumn);
+        float x = 6;
+        for (int col = 0; col < columns.length; col++) {
+            centered(x, y, columns[col], source.columns().get(col), bold, 9.5f);
+            x += columns[col];
+        }
+        y += 10.4f;
+    }
+
+    private float shortBox(float x, float width, String heading, List<Field> fields) {
         float top = y;
-        int split = Math.min(3, source.party().size());
-        float partyEnd = fields(source.party().subList(0, split), LEFT, top, 275, 80);
-        if (split < source.party().size())
-            partyEnd =
-                    fields(
-                            source.party().subList(split, source.party().size()),
-                            LEFT,
-                            partyEnd - 18,
-                            275,
-                            80);
-        paymentMethods(top);
-        float detailsEnd = fields(source.details(), 325, top - 48, 248, 108);
-        y = Math.min(top - 130, Math.min(partyEnd, detailsEnd) - 18);
-        tableHeader();
-        for (var row : source.rows()) row(row);
-        // Preserve stationery spacing without numbering empty writing slots.
-        float required = tailHeight();
-        for (int n = source.rows().size(); n < 10 && y - 20 >= required; n++) {
-            y -= 20;
+        float at = top + 4.5f;
+        for (var field : fields) {
+            at = multi(x + 1.5f, at, width - 3, 4.7f,
+                    field.label() + ": " + field.value(), regular, 9, Element.ALIGN_LEFT);
         }
-        if (y < 210) page(false);
-        y -= 24;
-        float summary = y;
-        text(source.wordsLabel().toUpperCase(Locale.ROOT), LEFT, summary, 10, true);
-        float wordsEnd = paragraph(source.words(), LEFT, summary - 19, 340, 9);
-        float totalsEnd = summary;
-        for (int n = 0; n < source.totals().size(); n++) {
-            var total = source.totals().get(n);
-            boolean last = n == source.totals().size() - 1;
-            totalsEnd = field(total, 384, totalsEnd, 189, 101, last);
-            totalsEnd -= 7;
+        float height = Math.max(26, at - top + 2);
+        round(x, top, width, height, 4);
+        float labelWidth = Math.min(width - 6, width(heading, regular, 9) + 4);
+        rect(x + 3, top - 2.3f, labelWidth, 4.6f, Color.WHITE, null, 0, false);
+        centered(x + 3, top - 2.3f, labelWidth, heading, regular, 9);
+        return top + height;
+    }
+
+    private Item wrapItem(List<String> cells) {
+        var wrapped = new ArrayList<List<String>>();
+        int height = 1;
+        for (int col = 0; col < amountColumn; col++) {
+            var text = lines(cells.get(col), columns[col], col == 1 ? bold : regular, 9);
+            wrapped.add(text);
+            height = Math.max(height, text.size());
         }
-        y = Math.min(wordsEnd, totalsEnd) - 14;
-        section(source.narrationLabel());
-        y = paragraph(narration(), LEFT, y - 18, WIDTH, 9) - 22;
-        posting();
+        return new Item(cells, wrapped, height);
     }
 
-    private String narration() throws IOException {
-        String value = source.narration();
-        if (wrap(source.institution(), 12, 155).size() > 2) value += "\n" + source.institution();
-        if (wrap(source.branch(), 9, 155).size() > 2 || wrap(source.branch(), 9, 82).size() > 2)
-            value += "\n" + source.branch();
-        return value;
-    }
-
-    private float tailHeight() throws IOException {
-        int postingLines = 2;
-        for (var item : source.posting())
-            postingLines =
-                    Math.max(
-                            postingLines,
-                            wrap(item.label().toUpperCase(Locale.ROOT), 9, 126).size()
-                                    + wrap(item.value(), 8, 126).size());
-        float totals = 0;
-        for (var item : source.totals())
-            totals += wrap(item.label().toUpperCase(Locale.ROOT), 8, 93).size() * 12 + 7;
-        return 24
-                + Math.max(19 + wrap(source.words(), 9, 340).size() * 13, totals)
-                + 14
-                + 18
-                + wrap(narration(), 9, WIDTH).size() * 13
-                + 22
-                + 24
-                + 10
-                + postingLines * 13
-                + 45;
-    }
-
-    private void posting() throws IOException {
-        int lines = 1;
-        for (var item : source.posting())
-            lines =
-                    Math.max(
-                            lines,
-                            wrap(item.label().toUpperCase(Locale.ROOT), 9, 126).size()
-                                    + wrap(item.value(), 8, 126).size());
-        float height = 24 + 10 + lines * 13;
-        if (y - height < 45) page(false);
-        section(source.postingLabel());
-        y -= 24;
-        // Actual posting provenance replaces the sample's unrecorded checker/approval evidence.
-        float postingTop = y, postingEnd = y;
-        for (int n = 0; n < source.posting().size(); n++) {
-            float x = LEFT + (n % 4) * 138;
-            if (n > 0 && n % 4 == 0) {
-                postingTop = postingEnd - 15;
-                if (postingTop < 110) {
-                    page(false);
-                    postingTop = y;
+    private void printItem(Item item) throws DocumentException {
+        for (int row = 0; row < item.height(); row++) {
+            if (y + STEP > tableBottom) next();
+            float x = 6;
+            for (int col = 0; col < columns.length; col++) {
+                if (col >= amountColumn) {
+                    if (row == 0) right(x, y, columns[col], item.cells().get(col));
+                } else if (row < item.text().get(col).size()) {
+                    cell(x, y, columns[col], STEP, item.text().get(col).get(row), col == 1 ? bold : regular,
+                            9, col == 0 ? Element.ALIGN_CENTER : Element.ALIGN_LEFT, Color.BLACK);
                 }
+                x += columns[col];
             }
-            var item = source.posting().get(n);
-            float end =
-                    paragraph(item.label().toUpperCase(Locale.ROOT), x, postingTop, 126, 9, true);
-            end = paragraph(item.value(), x, end - 10, 126, 8);
-            postingEnd = Math.min(postingEnd, end);
+            y += STEP;
+            remainingLines--;
         }
     }
 
-    private void paymentMethods(float top) throws IOException {
-        if (source.methods().isEmpty()) return;
-        paragraph(source.methodLabel().toUpperCase(Locale.ROOT), 325, top, 106, 8);
-        for (int n = 0; n < source.methods().size(); n++) {
-            float x = 438 + (n % 2) * 67, baseline = top - (n / 2) * 19;
-            stream.setColorStroke(Color.BLACK);
-            stream.setLineWidth(.6f);
-            stream.rectangle(x, baseline - 2, 10, 10);
-            stream.stroke();
-            if ("true".equals(source.methods().get(n).value())) {
-                stream.moveTo(x + 2, baseline + 3);
-                stream.lineTo(x + 4, baseline);
-                stream.lineTo(x + 8, baseline + 6);
-                stream.stroke();
-            }
-            paragraph(source.methods().get(n).label(), x + 14, baseline, 54, 7);
+    private void closing() throws DocumentException {
+        for (var total : source.totals()) {
+            rect(163.5f, y, 39.5f, 5, Color.CYAN, new Color(80,80,80), .15f, true);
+            cell(92, y, 71.5f, 5, total.label(), bold, 9, Element.ALIGN_RIGHT, Color.BLACK);
+            right(163.5f, y, 39.5f, total.value());
+            y += 5;
         }
+        y += 5;
+        paragraph(source.wordsLabel(), source.words());
+        paragraph(source.narrationLabel(), source.narration());
+        fields(source.partyTitle(), source.party());
+        fields(source.detailsTitle(), source.details());
+        var methods = source.methods().stream().filter(method -> "true".equals(method.value())).map(Field::label).toList();
+        if (!methods.isEmpty()) paragraph(source.methodLabel(), String.join(", ", methods));
+        fields(source.postingLabel(), source.posting());
     }
 
-    private void page(boolean table) throws IOException {
-        if (pages++ > 0) document.newPage();
-        stream = writer.getDirectContent();
-        if (logo != null) {
-            float scale = Math.min(194f / logo.getWidth(), 90f / logo.getHeight());
-            float w = logo.getWidth() * scale, h = logo.getHeight() * scale;
-            logo.scaleAbsolute(w, h);
-            logo.setAbsolutePosition(LEFT + (194 - w) / 2, 724 + (90 - h) / 2);
-            try {
-                stream.addImage(logo);
-            } catch (DocumentException e) {
-                throw new IOException(e);
-            }
-        }
-        float identity =
-                paragraph(abbreviate(source.institution(), 12, 155), 230, 815, 155, 12, true);
-        float identityEnd =
-                paragraph(abbreviate(source.branch(), 9, 155), 230, identity - 5, 155, 9);
-        float title = paragraph(source.title().toUpperCase(Locale.ROOT), 397, 815, 176, 17, true);
-        var header = new ArrayList<Field>();
-        for (var item : source.header())
-            header.add(new Field(item.label(), abbreviate(item.value(), 9, 82)));
-        float headerEnd = fields(header, 397, title - 10, 176, 82);
-        y = Math.min(690, Math.min(identityEnd, headerEnd) - 18);
-        if (pages == 1) {
-            paragraph(source.partyTitle().toUpperCase(Locale.ROOT), LEFT, y, 285, 11, true);
-            paragraph(source.detailsTitle().toUpperCase(Locale.ROOT), 325, y, 248, 11, true);
-            y -= 29;
-        } else {
-            paragraph(source.continued(), LEFT, y, WIDTH, 9);
-            y -= 22;
-        }
-        if (table) tableHeader();
+    private void fields(String heading, List<Field> fields) throws DocumentException {
+        var present = fields.stream().filter(f -> !f.value().isBlank())
+                .map(f -> f.label() + ": " + f.value()).toList();
+        if (!present.isEmpty()) paragraph(heading, String.join("\n", present));
     }
 
-    private String abbreviate(String value, float size, float width) throws IOException {
-        var lines = wrap(value, size, width);
-        if (lines.size() <= 2) return value;
-        return lines.getFirst() + "\n" + lines.get(1) + " …";
+    private void paragraph(String title, String body) throws DocumentException {
+        if (body.isBlank()) return;
+        var headings = lines(title, 197, bold, 9);
+        if (y + 5 * (headings.size() + 1) > H - 14) next();
+        for (String text : headings) detailLine(text, bold, Color.BLACK);
+        for (String text : lines(body, 197, regular, 9)) detailLine(text, regular, Color.BLACK);
+        y += 2;
     }
 
-    private float fields(List<Field> values, float x, float top, float width, float labelWidth)
-            throws IOException {
-        for (var value : values) {
-            top = field(value, x, top, width, labelWidth, false) - 8;
-        }
-        return top;
+    private void detailLine(String text, com.lowagie.text.pdf.BaseFont font, Color color)
+            throws DocumentException {
+        if (y + 5 > H - 14) next();
+        cell(6, y, 197, 5, text, font, 9, Element.ALIGN_LEFT, color);
+        y += 5;
     }
 
-    private float field(
-            Field value, float x, float top, float width, float labelWidth, boolean bold)
-            throws IOException {
-        var labels = wrap(value.label().toUpperCase(Locale.ROOT), 8, labelWidth - 8);
-        String raw = Objects.toString(value.value(), "");
-        float size = 9, available = width - labelWidth - 12;
-        if (raw.matches("[0-9.,()\\-]+"))
-            size = Math.min(size, available * 1000 / font.getWidth(raw));
-        var values = wrap(raw, size, available);
-        int count = Math.max(labels.size(), values.size());
-        if (top - count * 12 < 60) {
-            page(false);
-            top = y;
-        }
-        for (int n = 0; n < count; n++) {
-            if (n < labels.size()) text(labels.get(n), x, top - n * 12, 8, bold);
-            if (n == 0) text(":", x + labelWidth, top, 9, false);
-            if (n < values.size())
-                text(values.get(n), x + labelWidth + 10, top - n * 12, size, bold);
-        }
-        return top - count * 12;
+    private void centered(float x, float top, float w, String text,
+            com.lowagie.text.pdf.BaseFont font, float size) {
+        cell(x, top, w, 5, text, font, fit(text,w,font,size), Element.ALIGN_CENTER, Color.BLACK);
     }
 
-    private void tableHeader() throws IOException {
-        var cells = new ArrayList<List<String>>();
-        int count = 1;
-        for (int n = 0; n < source.columns().size(); n++) {
-            var lines =
-                    wrap(
-                            source.columns().get(n).toUpperCase(Locale.ROOT),
-                            8,
-                            WIDTH * source.widths()[n] - 12);
-            cells.add(lines);
-            count = Math.max(count, lines.size());
-        }
-        float height = Math.max(35, count * 11 + 12);
-        stream.setColorFill(new Color(233, 234, 235));
-        stream.rectangle(LEFT, y - height, WIDTH, height);
-        stream.fill();
-        float x = LEFT;
-        for (int n = 0; n < cells.size(); n++) {
-            for (int j = 0; j < cells.get(n).size(); j++)
-                text(cells.get(n).get(j), x + 6, y - 14 - j * 11, 8, false);
-            x += WIDTH * source.widths()[n];
-        }
-        y -= height;
+    private void right(float x, float top, float width, String text) {
+        cell(x, top, width, STEP, text, bold, fit(text,width,bold,10.5f), Element.ALIGN_RIGHT, Color.BLACK);
     }
 
-    private void row(List<String> values) throws IOException {
-        var cells = new ArrayList<List<String>>();
-        var sizes = new ArrayList<Float>();
-        int count = 1;
-        for (int n = 0; n < values.size(); n++) {
-            float width = WIDTH * source.widths()[n] - 12, size = n < 2 ? 9 : 8;
-            String value = Objects.toString(values.get(n), "");
-            if (n > 1 && value.matches("[0-9.,()\\-]+"))
-                size = Math.min(size, width * 1000 / font.getWidth(value));
-            var lines = wrap(value, size, width);
-            cells.add(lines);
-            sizes.add(size);
-            count = Math.max(count, lines.size());
-        }
-        int offset = 0;
-        if (y - Math.min(count * 12 + 8, 100) < 60) page(true);
-        while (offset < count) {
-            if (y < 82) page(true);
-            int take = Math.min(count - offset, Math.max(1, (int) ((y - 60) / 12)));
-            float x = LEFT;
-            for (int n = 0; n < cells.size(); n++) {
-                for (int j = 0; j < take && offset + j < cells.get(n).size(); j++) {
-                    String value = cells.get(n).get(offset + j);
-                    float baseline = y - 14 - j * 12;
-                    if (n > 1 && values.get(n).matches("[0-9.,()\\-]+"))
-                        right(
-                                value,
-                                x + WIDTH * source.widths()[n] - 6,
-                                baseline,
-                                sizes.get(n),
-                                false);
-                    else text(value, x + 6, baseline, sizes.get(n), false);
-                }
-                x += WIDTH * source.widths()[n];
-            }
-            y -= Math.max(20, take * 12 + 8);
-            offset += take;
-        }
-    }
-
-    private void section(String title) throws IOException {
-        if (y < 95) page(false);
-        paragraph(title.toUpperCase(Locale.ROOT), LEFT, y, WIDTH, 10, true);
-    }
-
-    private float paragraph(String value, float x, float top, float width, float size)
-            throws IOException {
-        return paragraph(value, x, top, width, size, false);
-    }
-
-    private float paragraph(String value, float x, float top, float width, float size, boolean bold)
-            throws IOException {
-        for (var line : wrap(value, size, width)) {
-            if (top < 45) {
-                page(false);
-                top = y;
-            }
-            text(line, x, top, size, bold);
-            top -= size + 4;
-        }
-        return top;
-    }
-
-    private List<String> wrap(String value, float size, float width) throws IOException {
-        var lines = new ArrayList<String>();
-        var line = new StringBuilder();
-        for (int cp : Objects.toString(value, "").codePoints().toArray()) {
-            if (cp == '\n') {
-                lines.add(line.toString());
-                line.setLength(0);
-                continue;
-            }
-            if (Character.isISOControl(cp)) continue;
-            String ch = new String(Character.toChars(cp));
-            if (!font.charExists(cp)) ch = "?";
-            if (!line.isEmpty() && font.getWidth(line + ch) * size / 1000 > width) {
-                int space = line.lastIndexOf(" ");
-                String rest = space > 0 ? line.substring(space + 1) : "";
-                lines.add(space > 0 ? line.substring(0, space) : line.toString());
-                line.setLength(0);
-                line.append(rest);
-            }
-            line.append(ch);
-        }
-        lines.add(line.toString());
-        return lines;
-    }
-
-    private void text(String value, float x, float top, float size, boolean bold)
-            throws IOException {
-        stream.beginText();
-        stream.setColorFill(Color.BLACK);
-        stream.setColorStroke(Color.BLACK);
-        stream.setLineWidth(.22f);
-        stream.setTextRenderingMode(
-                bold
-                        ? PdfContentByte.TEXT_RENDER_MODE_FILL_STROKE
-                        : PdfContentByte.TEXT_RENDER_MODE_FILL);
-        stream.setFontAndSize(font, size);
-        stream.setTextMatrix(x, top);
-        stream.showText(value);
-        stream.endText();
-    }
-
-    private void right(String value, float x, float top, float size, boolean bold)
-            throws IOException {
-        text(value, x - font.getWidth(value) * size / 1000, top, size, bold);
+    private float fit(String text, float width, com.lowagie.text.pdf.BaseFont font, float size) {
+        float measured = width(text,font,size);
+        return measured > width - 2 ? size * (width - 2) / measured : size;
     }
 }

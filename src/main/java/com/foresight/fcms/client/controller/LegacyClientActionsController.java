@@ -29,7 +29,7 @@ public class LegacyClientActionsController {
             RedirectAttributes redirect) {
         if (year != null) redirect.addAttribute("financialYearId", year);
         return "redirect:/clients/amcos/"
-                + (request.getServletPath().endsWith("_excel.php") ? "export.csv" : "print.pdf");
+                + (request.getServletPath().endsWith("_excel.php") ? "export.xlsx" : "print.pdf");
     }
 
     @GetMapping({
@@ -78,26 +78,4 @@ public class LegacyClientActionsController {
         return "redirect:/clients/" + slug + (id == null ? "" : "/" + id + "/contract/edit");
     }
 
-    @GetMapping({
-        "/delete_dialog.php",
-        "/delete_dialog2.php",
-        "/delete_dialog3.php",
-        "/delete_saccos.php",
-        "/delete_amcos.php",
-        "/delete_union.php",
-        "/delete_microfinance.php",
-        "/others_delete_dialog.php",
-        "/delete_others.php"
-    })
-    public String lifecycle(HttpServletRequest request, @RequestParam(required = false) Long id) {
-        String slug =
-                switch (request.getServletPath()) {
-                    case "/delete_dialog.php", "/delete_saccos.php" -> "saccos";
-                    case "/delete_dialog2.php", "/delete_amcos.php" -> "amcos";
-                    case "/delete_dialog3.php", "/delete_union.php" -> "unions";
-                    case "/delete_microfinance.php" -> "microfinance";
-                    default -> "others";
-                };
-        return "redirect:/clients/" + slug + (id == null ? "" : "/" + id + "/lifecycle");
-    }
 }

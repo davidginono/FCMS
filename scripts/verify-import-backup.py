@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Native backup/download/restore of the isolated CSV import verification database."""
+"""Native backup/download/restore of the isolated client Excel import verification database."""
 import argparse,http.cookiejar,json,os,re,subprocess,time,urllib.request,urllib.parse
 from pathlib import Path
 p=argparse.ArgumentParser();p.add_argument('--base-url',default='http://127.0.0.1:8090');p.add_argument('--output',default='.verification/import-backup');args=p.parse_args();base=args.base_url.rstrip('/');assert urllib.parse.urlparse(base).hostname in ['127.0.0.1','localhost']
@@ -21,10 +21,10 @@ response=o.open(base+'/backups/'+identifier+'/download');data=response.read();as
 root=Path(args.output);root.mkdir(parents=True,exist_ok=True);(root/'backup.dump').write_bytes(data)
 restore='fcms_codex_verify_import_restore_'+str(int(time.time()));subprocess.run(['docker','exec','fcms-cloud-postgres','createdb','-U','fcms',restore],check=True);subprocess.run(['docker','exec','-i','fcms-cloud-postgres','pg_restore','-U','fcms','--exit-on-error','--no-owner','--dbname',restore],input=data,check=True)
 matched=[]
-for table in ['saccos','saccos_import_batches','saccos_import_clients','audit_events','work_items','work_participants','ledger_entries','expenses','expense_events','expense_reversals','gl_journals']:
- order='batch_id,ordinal' if table=='saccos_import_clients' else 'work_id,user_id' if table=='work_participants' else 'id'
+for table in ['saccos','client_import_batches','client_import_clients','audit_events','work_items','work_participants','ledger_entries','expenses','expense_events','expense_reversals','gl_journals']:
+ order='batch_id,ordinal' if table=='client_import_clients' else 'work_id,user_id' if table=='work_participants' else 'id'
  query=f'SELECT count(*)::text||\'|\'||md5(coalesce(jsonb_agg(to_jsonb(t) ORDER BY {order})::text,\'\')) FROM {schema}.{table} t';before,after=sql(query),sql(query,restore);assert before==after,(table,before,after);matched.append({'table':table,'count_and_digest':before})
-assert int(next(v['count_and_digest'] for v in matched if v['table']=='saccos_import_clients').split('|')[0])>=4
+assert int(next(v['count_and_digest'] for v in matched if v['table']=='client_import_clients').split('|')[0])>=4
 for name in ['expense-assignment','report-assignment']:
  path=Path('.verification/'+name+'-runtime.json')
  if not path.exists():continue

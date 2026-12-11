@@ -9,7 +9,6 @@ import com.foresight.fcms.accounting.dto.CoaQuery;
 import com.foresight.fcms.auth.service.*;
 import com.foresight.fcms.finance.expense.dto.ExpenseForm;
 import com.foresight.fcms.finance.expense.service.ExpenseService;
-import com.foresight.fcms.finance.ledger.dto.LedgerForm;
 import com.foresight.fcms.finance.ledger.model.LedgerKind;
 import com.foresight.fcms.finance.ledger.service.LedgerService;
 import com.foresight.fcms.shared.dto.RegisterQuery;
@@ -55,7 +54,6 @@ class PostgresModuleTests {
     @Autowired AccessService access;
     @Autowired UserAdministrationService users;
     @Autowired WorkService work;
-    @Autowired com.foresight.fcms.client.service.ClientArchiveService clientArchive;
     @Autowired LedgerService ledger;
     @Autowired ExpenseService expenses;
     @Autowired PasswordEncoder passwords;
@@ -175,7 +173,7 @@ class PostgresModuleTests {
                 managerId, strangerId);
         actor(manager);
         assertFalse(access.current().has("task.read.all"));
-        long before = work.count(WorkKind.TASK);
+        long before = work.list(WorkKind.TASK, new RegisterQuery()).rows().size();
         var form = new WorkForm();
         form.setOwnerId(staffId);
         form.setClientId(clientId);
@@ -183,7 +181,7 @@ class PostgresModuleTests {
         form.setDescription("Assigned by a custom claims manager");
         long assigned = work.save(WorkKind.TASK, null, form);
         assertEquals(staffId, work.find(WorkKind.TASK, assigned).ownerId());
-        assertEquals(before + 1, work.count(WorkKind.TASK));
+        assertEquals(before + 1, work.list(WorkKind.TASK, new RegisterQuery()).rows().size());
         var query = new RegisterQuery();
         query.setSearch(form.getSubject());
         assertEquals(
@@ -206,7 +204,7 @@ class PostgresModuleTests {
         actor(stranger);
         assertThrows(IllegalArgumentException.class, () -> work.find(WorkKind.TASK, assigned));
         assertTrue(work.list(WorkKind.TASK, query).rows().isEmpty());
-        assertEquals(0, work.count(WorkKind.TASK));
+        assertEquals(0, work.list(WorkKind.TASK, new RegisterQuery()).rows().size());
         actor(staff);
         work.transition(WorkKind.TASK, assigned, 1, "start", "");
         actor(manager);
@@ -215,210 +213,43 @@ class PostgresModuleTests {
         db.update("delete from user_claims where user_id=? and claim='task.manage'", managerId);
         assertThrows(IllegalArgumentException.class, () -> work.find(WorkKind.TASK, assigned));
         assertTrue(work.list(WorkKind.TASK, query).rows().isEmpty());
-        assertEquals(before, work.count(WorkKind.TASK));
+        assertEquals(before, work.list(WorkKind.TASK, new RegisterQuery()).rows().size());
         actor(staff);
         assertEquals("CANCELLED", work.find(WorkKind.TASK, assigned).status());
     }
 
     @Test
-    void clientArchivesRetainValuesRestoreAllRegistersAndEnforceVersionsClaimsAndCsrf()
-            throws Exception {
+    void clientArchiveEndpointsAreRetiredAndInactiveRecordsRemainAccessible() throws Exception {
         actor(reviewer);
-        var web = browser(reviewer, "Verification123!");
-        for (String slug : List.of("saccos", "amcos", "unions", "microfinance", "others")) {
-            var register = clientArchive.register(slug);
-            long id =
-                    db.queryForObject(
-                            "insert into "
-                                    + register.table()
-                                    + "("
-                                    + register.nameColumn()
-                                    + ",region,financial_year_id,client_status_id,annual_fee,amount)"
-                                    + " values (?,'Test',1,2,100,12.34) returning id",
-                            Long.class,
-                            "Archive " + slug + " " + suffix);
-            var original = clientArchive.find(slug, id);
-            assertTrue(original.visible());
-            clientArchive.visibility(
-                    slug, id, original.version(), false, "Duplicate registry entry");
-            clientArchive.visibility(
-                    slug, id, original.version(), false, "Duplicate registry entry");
-            var archived = clientArchive.find(slug, id);
-            assertFalse(archived.visible());
-            assertEquals(original.version() + 1, archived.version());
-            assertEquals(0, original.amount().compareTo(archived.amount()));
-            assertEquals(
-                    1,
-                    db.queryForObject(
-                            "select count(*) from audit_events where resource=? and resource_id=?"
-                                    + " and action='client.archive'",
-                            Integer.class,
-                            register.table(),
-                            id));
-            assertThrows(
-                    org.springframework.dao.OptimisticLockingFailureException.class,
-                    () ->
-                            clientArchive.visibility(
-                                    slug, id, original.version(), true, "Stale restore"));
-            var query = new RegisterQuery();
-            query.setSearch("Archive " + slug + " " + suffix);
-            assertEquals(
-                    List.of(id),
-                    clientArchive.list(slug, query).rows().stream().map(r -> r.id()).toList());
-            for (String language : List.of("en", "sw")) {
-                var page =
-                        web.send(
-                                java.net.http.HttpRequest.newBuilder(
-                                                java.net.URI.create(
-                                                        "http://127.0.0.1:"
-                                                                + port
-                                                                + "/clients/"
-                                                                + slug
-                                                                + "/archive?lang="
-                                                                + language))
-                                        .GET()
-                                        .build(),
-                                java.net.http.HttpResponse.BodyHandlers.ofString());
-                assertEquals(200, page.statusCode());
-                assertTrue(page.body().contains("</html>"));
-                assertTrue(
-                        page.body()
-                                .contains(
-                                        language.equals("sw")
-                                                ? "Wateja waliohifadhiwa"
-                                                : "Archived clients"));
+        var web=browser(reviewer,"Verification123!");
+        for(String slug:List.of("saccos","amcos","unions","microfinance","others")) {
+            String table=switch(slug){case "microfinance"->"microfinance_clients";case "others"->"other_clients";default->slug;};
+            String name=slug.equals("saccos")?"saccos_name":"client_name";
+            long id=db.queryForObject("insert into "+table+"("+name+",region,financial_year_id,client_status_id,annual_fee,amount,operational_status) values (?,'Test',1,2,100,12.34,'INACTIVE') returning id",Long.class,"Retained inactive "+slug+" "+suffix);
+            var original=db.queryForMap("select * from "+table+" where id=?",id);
+            String route="http://127.0.0.1:"+port+"/clients/"+slug;
+            for(String retired:List.of("/archive","/"+id+"/archive","/archive/"+id)) {
+                var response=web.send(java.net.http.HttpRequest.newBuilder(java.net.URI.create(route+retired)).GET().build(),java.net.http.HttpResponse.BodyHandlers.ofString());
+                assertEquals(404,response.statusCode(),route+retired);
             }
-            String detailUrl =
-                    "http://127.0.0.1:" + port + "/clients/" + slug + "/archive/" + id + "?lang=sw";
-            var detail =
-                    web.send(
-                            java.net.http.HttpRequest.newBuilder(java.net.URI.create(detailUrl))
-                                    .GET()
-                                    .build(),
-                            java.net.http.HttpResponse.BodyHandlers.ofString());
-            assertEquals(200, detail.statusCode());
-            assertTrue(detail.body().contains("Rejesha mteja"));
-            var csrf =
-                    java.util.regex.Pattern.compile("name=\"_csrf\"[^>]*value=\"([^\"]+)\"")
-                            .matcher(detail.body());
+            for(String lang:List.of("en","sw")) {
+                for(String path:List.of("?financialYearId=1","/"+id,"/"+id+"/edit","/"+id+"/contract/edit")) {
+                    var response=web.send(java.net.http.HttpRequest.newBuilder(java.net.URI.create(route+path+(path.contains("?")?"&":"?")+"lang="+lang)).GET().build(),java.net.http.HttpResponse.BodyHandlers.ofString());
+                    assertEquals(200,response.statusCode(),route+path);
+                    assertFalse(response.body().contains("/archive"));
+                    assertFalse(response.body().contains("/visibility"));
+                }
+            }
+            var edit=web.send(java.net.http.HttpRequest.newBuilder(java.net.URI.create(route+"/"+id+"/edit")).GET().build(),java.net.http.HttpResponse.BodyHandlers.ofString());
+            var csrf=java.util.regex.Pattern.compile("name=\"_csrf\"[^>]*value=\"([^\"]+)\"").matcher(edit.body());
             assertTrue(csrf.find());
-            if (slug.equals("saccos")) {
-                String staleInput =
-                        "version="
-                                + original.version()
-                                + "&visible=true&reason=%3Cimg+src%3Dx%3E&_csrf="
-                                + java.net.URLEncoder.encode(
-                                        csrf.group(1), java.nio.charset.StandardCharsets.UTF_8);
-                var stale =
-                        web.send(
-                                java.net.http.HttpRequest.newBuilder(
-                                                java.net.URI.create(
-                                                        "http://127.0.0.1:"
-                                                                + port
-                                                                + "/clients/"
-                                                                + slug
-                                                                + "/"
-                                                                + id
-                                                                + "/visibility"))
-                                        .header("Content-Type", "application/x-www-form-urlencoded")
-                                        .POST(
-                                                java.net.http.HttpRequest.BodyPublishers.ofString(
-                                                        staleInput))
-                                        .build(),
-                                java.net.http.HttpResponse.BodyHandlers.ofString());
-                assertEquals(200, stale.statusCode());
-                assertTrue(stale.body().contains("&lt;img src=x&gt;"));
-                assertFalse(stale.body().contains("<img src=x>"));
-                assertTrue(stale.body().contains("class=\"fcms-form\""));
-                assertFalse(clientArchive.find(slug, id).visible());
-            }
-            String commandUrl =
-                    "http://127.0.0.1:" + port + "/clients/" + slug + "/" + id + "/visibility";
-            String input =
-                    "version=" + archived.version() + "&visible=true&reason=Reviewed+restore";
-            var noCsrf =
-                    web.send(
-                            java.net.http.HttpRequest.newBuilder(java.net.URI.create(commandUrl))
-                                    .header("Content-Type", "application/x-www-form-urlencoded")
-                                    .POST(java.net.http.HttpRequest.BodyPublishers.ofString(input))
-                                    .build(),
-                            java.net.http.HttpResponse.BodyHandlers.ofString());
-            assertEquals(403, noCsrf.statusCode());
-            var restored =
-                    web.send(
-                            java.net.http.HttpRequest.newBuilder(java.net.URI.create(commandUrl))
-                                    .header("Content-Type", "application/x-www-form-urlencoded")
-                                    .POST(
-                                            java.net.http.HttpRequest.BodyPublishers.ofString(
-                                                    input
-                                                            + "&_csrf="
-                                                            + java.net.URLEncoder.encode(
-                                                                    csrf.group(1),
-                                                                    java.nio.charset
-                                                                            .StandardCharsets
-                                                                            .UTF_8)))
-                                    .build(),
-                            java.net.http.HttpResponse.BodyHandlers.ofString());
-            assertEquals(302, restored.statusCode());
-            assertTrue(clientArchive.find(slug, id).visible());
-            assertEquals(0, original.amount().compareTo(clientArchive.find(slug, id).amount()));
-            assertTrue(clientArchive.list(slug, query).rows().isEmpty());
-            var active =
-                    web.send(
-                            java.net.http.HttpRequest.newBuilder(
-                                            java.net.URI.create(
-                                                    "http://127.0.0.1:"
-                                                            + port
-                                                            + "/clients/"
-                                                            + slug
-                                                            + "/"
-                                                            + id
-                                                            + "?lang=sw"))
-                                    .GET()
-                                    .build(),
-                            java.net.http.HttpResponse.BodyHandlers.ofString());
-            assertEquals(200, active.statusCode());
-            assertTrue(active.body().contains("Ada ya mwaka"));
-            assertTrue(active.body().contains("Hifadhi mteja"));
-            var legacy =
-                    web.send(
-                            java.net.http.HttpRequest.newBuilder(
-                                            java.net.URI.create(
-                                                    "http://127.0.0.1:"
-                                                            + port
-                                                            + "/clients/"
-                                                            + slug
-                                                            + "/"
-                                                            + id
-                                                            + "/delete"))
-                                    .header("Content-Type", "application/x-www-form-urlencoded")
-                                    .POST(
-                                            java.net.http.HttpRequest.BodyPublishers.ofString(
-                                                    "_csrf="
-                                                            + java.net.URLEncoder.encode(
-                                                                    csrf.group(1),
-                                                                    java.nio.charset
-                                                                            .StandardCharsets
-                                                                            .UTF_8)))
-                                    .build(),
-                            java.net.http.HttpResponse.BodyHandlers.ofString());
-            assertEquals(302, legacy.statusCode());
-            assertTrue(
-                    legacy.headers()
-                            .firstValue("Location")
-                            .orElseThrow()
-                            .endsWith("/" + id + "/lifecycle"));
-            assertTrue(clientArchive.find(slug, id).visible());
-            actor(staff);
-            assertThrows(AccessDeniedException.class, () -> clientArchive.find(slug, id));
-            assertThrows(
-                    AccessDeniedException.class,
-                    () -> clientArchive.visibility(slug, id, 2, false, "Forbidden"));
-            actor(reviewer);
+            String command="version=0&visible=false&_csrf="+java.net.URLEncoder.encode(csrf.group(1),java.nio.charset.StandardCharsets.UTF_8);
+            var removed=web.send(java.net.http.HttpRequest.newBuilder(java.net.URI.create(route+"/"+id+"/visibility")).header("Content-Type","application/x-www-form-urlencoded").POST(java.net.http.HttpRequest.BodyPublishers.ofString(command)).build(),java.net.http.HttpResponse.BodyHandlers.ofString());
+            assertEquals(404,removed.statusCode());
+            var noCsrf=web.send(java.net.http.HttpRequest.newBuilder(java.net.URI.create(route+"/"+id+"/visibility")).POST(java.net.http.HttpRequest.BodyPublishers.ofString("visible=false")).build(),java.net.http.HttpResponse.BodyHandlers.ofString());
+            assertEquals(403,noCsrf.statusCode());
+            assertEquals(original,db.queryForMap("select * from "+table+" where id=?",id));
         }
-        assertThrows(
-                IllegalArgumentException.class,
-                () -> clientArchive.list("saccos;drop table users", new RegisterQuery()));
     }
 
     @Test
@@ -469,37 +300,9 @@ class PostgresModuleTests {
     }
 
     @Test
-    void journalRetryDoesNotDoublePostAndChangedPayloadIsRejected() {
-        actor(reviewer);
-        var f = money("25.00", "Retry " + suffix);
-        var before = ledger.balance(LedgerKind.INCOME).amount();
-        long id = ledger.post(LedgerKind.INCOME, f);
-        assertEquals(id, ledger.post(LedgerKind.INCOME, f));
-        assertEquals(
-                0,
-                before.add(new BigDecimal("25.00"))
-                        .compareTo(ledger.balance(LedgerKind.INCOME).amount()));
-        f.setAmount(new BigDecimal("26.00"));
-        assertThrows(IllegalArgumentException.class, () -> ledger.post(LedgerKind.INCOME, f));
-    }
-
-    @Test
-    void operationalRetryRejectsDelimiterFingerprintCollisions() {
-        actor(reviewer);
-        var first = money("1.00", "Collision|Office");
-        first.setCategory("Original");
-        long id = ledger.post(LedgerKind.INCOME, first);
-        assertEquals(id, ledger.post(LedgerKind.INCOME, first));
-        first.setDescription("Collision");
-        first.setCategory("Office|Original");
-        assertThrows(IllegalArgumentException.class, () -> ledger.post(LedgerKind.INCOME, first));
-        assertEquals("Collision|Office", ledger.find(LedgerKind.INCOME, id).description());
-    }
-
-    @Test
     void reversalIsIndependentLinkedAndIdempotent() {
         actor("admin@fcms.local");
-        long id = ledger.post(LedgerKind.INCOME, money("20.00", "Reverse " + suffix));
+        long id = historicalIncome(money("20.00", "Reverse " + suffix), "admin@fcms.local");
         assertThrows(
                 IllegalArgumentException.class,
                 () -> ledger.reverse(LedgerKind.INCOME, id, UUID.randomUUID(), "Correction"));
@@ -510,48 +313,6 @@ class PostgresModuleTests {
         assertThrows(
                 org.springframework.dao.DataAccessException.class,
                 () -> db.update("delete from ledger_entries where id=?", id));
-    }
-
-    @Test
-    void concurrentWithdrawalsNeverOverdrawPettyCash() throws Exception {
-        actor(reviewer);
-        ledger.post(LedgerKind.PETTY, money("100.00", "Funding " + suffix));
-        BigDecimal balance = ledger.balance(LedgerKind.PETTY).amount();
-        var pool = Executors.newFixedThreadPool(2);
-        try {
-            var jobs = new ArrayList<Callable<Boolean>>();
-            for (int i = 0; i < 2; i++)
-                jobs.add(
-                        () -> {
-                            actor(reviewer);
-                            try {
-                                var f = money(balance.toPlainString(), "Concurrent " + suffix);
-                                f.setDirection("OUT");
-                                ledger.post(LedgerKind.PETTY, f);
-                                return true;
-                            } catch (IllegalArgumentException e) {
-                                return false;
-                            } finally {
-                                SecurityContextHolder.clearContext();
-                            }
-                        });
-            var results = pool.invokeAll(jobs);
-            assertEquals(
-                    1,
-                    results.stream()
-                            .filter(
-                                    f -> {
-                                        try {
-                                            return f.get();
-                                        } catch (Exception e) {
-                                            throw new RuntimeException(e);
-                                        }
-                                    })
-                            .count());
-            assertEquals(0, ledger.balance(LedgerKind.PETTY).amount().signum());
-        } finally {
-            pool.shutdownNow();
-        }
     }
 
     @Test
@@ -694,7 +455,7 @@ class PostgresModuleTests {
         var admin = browser("admin@fcms.local", "ChangeMe123!");
         for (String route :
                 java.util.List.of(
-                        "/accounting/dashboard",
+                        "/overview",
                         "/admin/users",
                         "/admin/users/new",
                         "/account",
@@ -713,16 +474,14 @@ class PostgresModuleTests {
                         "/staff-reports",
                         "/staff-reports/new",
                         "/accounting/journals?kind=PAYMENT",
-                        "/accounting/vouchers/payment/new",
+                        "/accounting/vouchers/payments/new",
                         "/accounting/journals?kind=RECEIPT",
-                        "/accounting/vouchers/receipt/new",
-                        "/finance/petty-cash/reconciliation",
+                        "/accounting/vouchers/receipts/new",
                         "/finance/petty-cash",
                         "/finance/cloud-backup",
                         "/finance/bulk-sms",
                         "/finance/bulk-sms/new?operation=STOCK_PURCHASE",
-                        "/finance/petty-cash/new?operation=DEPOSIT",
-                        "/finance/cloud-backup/new",
+                        "/finance/cloud-backup/new?operation=DEPOSIT",
                         "/clients/unions/new",
                         "/clients/microfinance/new",
                         "/clients/others/new",
@@ -1102,7 +861,7 @@ class PostgresModuleTests {
         f.setStatusId(1L);
         f.setPassword("NewAccountPassword123!");
         f.setClaims(java.util.List.of("workspace.admin", "client.export"));
-        long id = users.save(null, f);
+        long id = users.save(null, f).id();
         assertFalse(
                 db.queryForObject("select password from users where id=?", String.class, id)
                         .equals(f.getPassword()));
@@ -1148,22 +907,19 @@ class PostgresModuleTests {
     }
 
     @Test
-    void reconciliationDetectsDriftAndDeniesStaff() {
+    void ledgerCountersMatchImmutableMovementsAndDenyStaff() {
         actor(reviewer);
-        assertTrue(ledger.reconcile().stream().allMatch(LedgerService.Reconciliation::matches));
-        db.update("update ledger_accounts set balance=balance+1 where kind='CLOUD'");
-        try {
-            assertFalse(
-                    ledger.reconcile().stream()
-                            .filter(r -> r.kind() == LedgerKind.CLOUD)
-                            .findFirst()
-                            .orElseThrow()
-                            .matches());
-        } finally {
-            db.update("update ledger_accounts set balance=balance-1 where kind='CLOUD'");
+        for (var kind : LedgerKind.values()) {
+            var counters = ledger.balance(kind);
+            assertEquals(0, counters.amount().compareTo(db.queryForObject(
+                    "select coalesce(sum(amount_delta),0) from ledger_entries where kind=?",
+                    BigDecimal.class, kind.name())));
+            assertEquals(counters.units(), db.queryForObject(
+                    "select coalesce(sum(units_delta),0) from ledger_entries where kind=?",
+                    Long.class, kind.name()));
         }
         actor(staff);
-        assertThrows(AccessDeniedException.class, () -> ledger.reconcile());
+        assertThrows(AccessDeniedException.class, () -> ledger.balance(LedgerKind.PETTY));
     }
 
     @Test
@@ -1190,11 +946,11 @@ class PostgresModuleTests {
     }
 
     @Test
-    void bulkSmsCanRecordUnitOnlyMovementsAndReverseThem() {
+    void historicalUnitOnlySmsMovementsCanBeReversed() {
         actor(reviewer);
-        var stock = money("0", "Synthetic promotional SMS stock");
-        stock.setUnits(5);
-        long id = ledger.post(LedgerKind.BULK, stock);
+        var stock = new AccountingHistoryFixtures.LedgerMovement("0", "Synthetic promotional SMS stock", "STOCK_PURCHASE");
+        stock.units = 5;
+        long id = AccountingHistoryFixtures.ledgerEntry(db, LedgerKind.BULK, stock, reviewer);
         assertEquals(5, ledger.find(LedgerKind.BULK, id).units());
         actor("admin@fcms.local");
         long reversal =
@@ -1254,9 +1010,9 @@ class PostgresModuleTests {
                         + activity
                         + "&code=HTTP-"
                         + suffix
-                        + "&name=HTTP+payment&event=EXPENSE_PAYMENT&debitAccountId="
+                        + "&name=HTTP+payment&event=EXPENSE_PAYMENT&rules[0].component=TOTAL&rules[0].debitAccountId="
                         + debit
-                        + "&creditAccountId="
+                        + "&rules[0].creditAccountId="
                         + credit
                         + "&voucherKind=PAYMENT&cashFlow=OPERATING&policyReference=HTTP+policy+"
                         + suffix
@@ -1580,9 +1336,9 @@ class PostgresModuleTests {
                                 "select id from gl_activities where code='INCOME'", Long.class)
                         + "&code=INVALID-"
                         + suffix
-                        + "&name=Retained+transaction&event=INCOME_IN&debitAccountId="
+                        + "&name=Retained+transaction&event=INCOME_IN&rules[0].component=TOTAL&rules[0].debitAccountId="
                         + cash
-                        + "&creditAccountId="
+                        + "&rules[0].creditAccountId="
                         + income
                         + "&voucherKind=RECEIPT&cashFlow=NONE&policyReference=Retained+mapping+evidence&requestKey="
                         + UUID.randomUUID();
@@ -1635,7 +1391,13 @@ class PostgresModuleTests {
                                     .GET()
                                     .build(),
                             java.net.http.HttpResponse.BodyHandlers.ofString());
-            assertEquals(403, denied.statusCode());
+            assertEquals(404, denied.statusCode());
+            var currentDenied = reader.send(
+                    java.net.http.HttpRequest.newBuilder(java.net.URI.create(
+                            "http://127.0.0.1:" + port + "/accounting/config/transactions/"
+                                    + mappings.find(first).transactionId() + "/template"))
+                            .GET().build(), java.net.http.HttpResponse.BodyHandlers.ofString());
+            assertEquals(403, currentDenied.statusCode());
         } finally {
             db.update(
                     "delete from user_claims where user_id=? and claim in ('accounting.read','workspace.admin')", staffId);
@@ -1843,8 +1605,8 @@ class PostgresModuleTests {
         Long openingSource = null;
         if (book.isEmpty()) {
             var legacySource = money("13.25", "Reviewed pre-cutover source " + suffix);
-            legacySource.setDate(opening.minusDays(1));
-            openingSource = ledger.post(LedgerKind.INCOME, legacySource);
+            legacySource.date = opening.minusDays(1);
+            openingSource = historicalIncome(legacySource, reviewer);
             assertThrows(
                     IllegalArgumentException.class, () -> statements.statements(opening, today));
             AccountingHistoryFixtures.books(db, opening,
@@ -1981,7 +1743,7 @@ class PostgresModuleTests {
             executor.shutdownNow();
         }
         actor(reviewer);
-        ledger.post(LedgerKind.INCOME, money("0.12", "Unposted closing evidence " + suffix));
+        historicalIncome(money("0.12", "Unposted closing evidence " + suffix), reviewer);
         assertThrows(
                 org.springframework.dao.DataAccessException.class,
                 () -> AccountingHistoryFixtures.periodState(db, period, true, reviewer));
@@ -1993,9 +1755,9 @@ class PostgresModuleTests {
                         "/accounting/accounts/" + cash,
                         "/accounting/accounts/" + cash + "/edit",
                         "/accounting/journals",
-                        "/accounting/vouchers/receipt/new",
-                        "/accounting/vouchers/payment/new",
-                        "/accounting/journals/" + draft + "/edit",
+                        "/accounting/vouchers/receipts/new",
+                        "/accounting/vouchers/payments/new",
+                        "/accounting/vouchers/journals/new",
                         "/accounting/journals/" + receiptId,
                         "/accounting/statements/income-statement",
                         "/accounting/statements/balance-sheet",
@@ -2147,7 +1909,7 @@ class PostgresModuleTests {
         verifyOperationalSourcePosting(openingSource, opening, today, cash, equity);
         actor(reviewer);
         long closedProbe =
-                ledger.post(LedgerKind.INCOME, money("1.23", "Period eligibility probe " + suffix));
+                historicalIncome(money("1.23", "Period eligibility probe " + suffix), reviewer);
         assertEquals("READY", sources.find("LEDGER_INCOME", closedProbe).coverage());
         assertFalse(statements.statements(opening, today).sourceCoverage().complete());
         assertThrows(org.springframework.dao.DataAccessException.class,
@@ -2179,7 +1941,7 @@ class PostgresModuleTests {
                 () -> journals.createDraft(glVoucher("JOURNAL", cash, equity, "1.00", "FINANCING")));
         assertThrows(
                 org.springframework.dao.DataIntegrityViolationException.class,
-                () -> ledger.post(LedgerKind.INCOME, money("1.00", "Closed period source")));
+                () -> historicalIncome(money("1.00", "Closed period source"), reviewer));
         actor("admin@fcms.local");
         assertThrows(
                 org.springframework.dao.DataIntegrityViolationException.class,
@@ -2198,7 +1960,7 @@ class PostgresModuleTests {
                         Boolean.class,
                         period));
         long reopenedSource =
-                ledger.post(LedgerKind.INCOME, money("1.23", "Source after controlled reopening"));
+                historicalIncome(money("1.23", "Source after controlled reopening"), reviewer);
         assertEquals("READY", sources.find("LEDGER_INCOME", reopenedSource).coverage());
         long reopened =
                 sources.prepare(
@@ -2698,7 +2460,7 @@ class PostgresModuleTests {
         mappings.review(mapping, 0, "approve", "Reviewed source policy");
         actor(reviewer);
         var baseline = statements.statements(opening, today);
-        long sourceId = ledger.post(LedgerKind.INCOME, money("7.15", "Source receipt " + suffix));
+        long sourceId = historicalIncome(money("7.15", "Source receipt " + suffix), reviewer);
         assertEquals("READY", sources.find("LEDGER_INCOME", sourceId).coverage());
         var browser = browser(reviewer, "Verification123!");
         var page =
@@ -2856,7 +2618,7 @@ class PostgresModuleTests {
 
         actor(reviewer);
         long racedSource =
-                ledger.post(LedgerKind.INCOME, money("2.10", "Concurrent source " + suffix));
+                historicalIncome(money("2.10", "Concurrent source " + suffix), reviewer);
         var concurrentForm = sourcePreparation(nextMapping, "Concurrent preparation");
         var pool = Executors.newFixedThreadPool(2);
         long raceJournal;
@@ -2906,7 +2668,7 @@ class PostgresModuleTests {
 
         actor(reviewer);
         long earlyOriginal =
-                ledger.post(LedgerKind.INCOME, money("3.30", "Reversed before GL " + suffix));
+                historicalIncome(money("3.30", "Reversed before GL " + suffix), reviewer);
         actor("admin@fcms.local");
         long earlyReversal =
                 ledger.reverse(
@@ -2946,8 +2708,8 @@ class PostgresModuleTests {
         actor(reviewer);
         assertEquals("OPENING_COVERED", sources.find("LEDGER_INCOME", openingSource).coverage());
         var late = money("1.00", "Late pre-opening entry");
-        late.setDate(opening.minusDays(1));
-        assertThrows(IllegalArgumentException.class, () -> ledger.post(LedgerKind.INCOME, late));
+        late.date = opening.minusDays(1);
+        assertThrows(org.springframework.dao.DataAccessException.class, () -> historicalIncome(late, reviewer));
         actor("admin@fcms.local");
         long openingReversal =
                 ledger.reverse(
@@ -3013,7 +2775,7 @@ class PostgresModuleTests {
             throws Exception {
         actor(reviewer);
         long source =
-                ledger.post(LedgerKind.INCOME, money("2.40", "Stale mapping source " + suffix));
+                historicalIncome(money("2.40", "Stale mapping source " + suffix), reviewer);
         var web = browser(reviewer, "Verification123!");
         String route = "http://127.0.0.1:" + port + "/accounting/sources/LEDGER_INCOME/" + source;
         var page =
@@ -3104,28 +2866,6 @@ class PostgresModuleTests {
                                 "PAYMENT",
                                 "OPERATING"),
                         new SourceCase(
-                                LedgerKind.CLOUD,
-                                "CLOUD_IN",
-                                "IN",
-                                "5.50",
-                                0,
-                                "IN",
-                                bank,
-                                revenue,
-                                "RECEIPT",
-                                "OPERATING"),
-                        new SourceCase(
-                                LedgerKind.CLOUD,
-                                "CLOUD_OUT",
-                                "OUT",
-                                "1.10",
-                                0,
-                                "IN",
-                                expense,
-                                bank,
-                                "PAYMENT",
-                                "OPERATING"),
-                        new SourceCase(
                                 LedgerKind.BULK,
                                 "BULK_OUT",
                                 "OUT",
@@ -3149,11 +2889,14 @@ class PostgresModuleTests {
                                 "OPERATING"));
         for (var c : cases) {
             actor(reviewer);
-            var f = money(c.amount(), "Source " + c.event() + " " + suffix);
-            f.setDirection(c.direction());
-            f.setUnits(c.units());
-            f.setUnitDirection(c.unitDirection());
-            long source = ledger.post(c.kind(), f);
+            String category = c.kind() == LedgerKind.BULK
+                    ? c.event().equals("BULK_OUT") ? "STOCK_PURCHASE" : "CLIENT_SALE"
+                    : "Test";
+            var movement = new AccountingHistoryFixtures.LedgerMovement(
+                    c.direction().equals("IN") ? c.amount() : "-" + c.amount(),
+                    "Source " + c.event() + " " + suffix, category);
+            movement.units = c.unitDirection().equals("IN") ? c.units() : -c.units();
+            long source = AccountingHistoryFixtures.ledgerEntry(db, c.kind(), movement, reviewer);
             long mapping =
                     reviewedSourceMapping(c.event(), c.debit(), c.credit(), c.voucher(), c.flow());
             actor(reviewer);
@@ -3322,14 +3065,14 @@ class PostgresModuleTests {
         return id;
     }
 
-    LedgerForm money(String amount, String description) {
-        var f = new LedgerForm();
-        f.setDescription(description);
-        f.setCategory("Test");
-        f.setReference(UUID.randomUUID().toString());
-        f.setAmount(new BigDecimal(amount));
-        return f;
+    AccountingHistoryFixtures.LedgerMovement money(String amount, String description) {
+        return new AccountingHistoryFixtures.LedgerMovement(amount, description, "Test");
     }
+
+    long historicalIncome(AccountingHistoryFixtures.LedgerMovement movement, String email) {
+        return AccountingHistoryFixtures.ledgerEntry(db, LedgerKind.INCOME, movement, email);
+    }
+
     private String languageForm(String html) {
         var form = java.util.regex.Pattern.compile("<form[^>]*data-shell-language[^>]*>(.*?)</form>", java.util.regex.Pattern.DOTALL).matcher(html);
         assertTrue(form.find());

@@ -40,6 +40,7 @@ public class SaccosService {
     private final JdbcTemplate jdbcTemplate;
     private final org.springframework.transaction.support.TransactionTemplate writes;
     private final jakarta.validation.Validator validator;
+    private final com.foresight.fcms.client.service.ClientAmountAuditService amountAudit;
 
     public SaccosService(
             com.foresight.fcms.audit.service.AuditService audit,
@@ -50,7 +51,7 @@ public class SaccosService {
             SaccosStorageService storageService,
             JdbcTemplate jdbcTemplate,
             org.springframework.transaction.PlatformTransactionManager transactions,
-            jakarta.validation.Validator validator) {
+            jakarta.validation.Validator validator, com.foresight.fcms.client.service.ClientAmountAuditService amountAudit) {
         this.audit = audit;
         this.access = access;
         this.saccosRepository = saccosRepository;
@@ -60,6 +61,7 @@ public class SaccosService {
         this.jdbcTemplate = jdbcTemplate;
         this.writes = new org.springframework.transaction.support.TransactionTemplate(transactions);
         this.validator = validator;
+        this.amountAudit=amountAudit;
     }
 
     @Transactional(readOnly = true)
@@ -150,7 +152,7 @@ public class SaccosService {
 
     private Saccos loadEntity(Long id) {
         return saccosRepository
-                .findByIdAndVisibleTrue(id)
+                .findById(id)
                 .orElseThrow(() -> new IllegalArgumentException("error.missing"));
     }
 
@@ -235,7 +237,7 @@ public class SaccosService {
         var actor = access.require("client.import");
         actor.require("client.read");
         actor.require("client.write");
-        if (years.isEmpty() || years.size() > 100 || statuses.isEmpty() || statuses.size() > 100)
+        if (years.size() > 100 || statuses.isEmpty() || statuses.size() > 100)
             throw new IllegalArgumentException("error.invalid");
         var yearValues = new java.util.HashMap<Long, String>();
         financialYearRepository
@@ -261,7 +263,7 @@ public class SaccosService {
                     || !validator.validate(f).isEmpty()
                     || f.getSaccosName().length() > 255
                     || f.getRegion().length() > 255
-                    || !"ACTIVE".equals(f.getOperationalStatus())
+                    || !java.util.Set.of("ACTIVE","INACTIVE").contains(f.getOperationalStatus())
                     || !"NO".equals(f.getInvoiceStatus())
                     || f.getExpireDate() != null && f.getExpireDate().isBefore(f.getEntryDate()))
                 throw new IllegalArgumentException("error.invalid");
@@ -297,8 +299,13 @@ public class SaccosService {
                     throw new org.springframework.dao.OptimisticLockingFailureException("stale");
                 String previous = saccos.getContractFile();
                 String previousStatus = saccos.getOperationalStatus();
+                var previousAmounts=amountAudit.snapshot(saccos);
+                var previousPaidDate=saccos.getDatePaid();
                 form.setFinancialYearId(saccos.getFinancialYear() == null ? null : saccos.getFinancialYear().getId());
                 applyForm(saccos, form, stored);
+                amountAudit.record("saccos",id,form.getVersion(),previousAmounts,amountAudit.snapshot(saccos));
+                if(!java.util.Objects.equals(previousPaidDate,saccos.getDatePaid()))
+                    audit.record(actor.id(),"client.paymentDate.update","saccos",id,"Client edit; before="+previousPaidDate+"; after="+saccos.getDatePaid());
                 if(!java.util.Objects.equals(previousStatus,form.getOperationalStatus()))
                     audit.record(actor.id(),"client.status.update","saccos",id,"before="+previousStatus+"; after="+form.getOperationalStatus());
                 audit.record(
@@ -316,12 +323,6 @@ public class SaccosService {
         }
     }
 
-    @Transactional
-    public void hideSaccos(Long id) {
-        access.require("client.write");
-        loadEntity(id).hide();
-        audit.record(access.current().id(), "client.archive", "saccos", id, "Archived");
-    }
 
     @Transactional(readOnly = true)
     public org.springframework.core.io.Resource contract(Long id) {
@@ -460,7 +461,7 @@ public class SaccosService {
                             coalesce(sum(cloud_backup_fee), 0) as cloud_backup_fee,
                             coalesce(sum(cloud_backup_cost), 0) as cloud_backup_cost
                         from saccos
-                        where visible = true
+                        where true
                         """);
         List<Object> args = new ArrayList<>();
         if (financialYearId != null) {

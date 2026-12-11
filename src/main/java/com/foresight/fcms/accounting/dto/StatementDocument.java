@@ -58,7 +58,15 @@ public record StatementDocument(
         }
     }
 
-    public record Column(String label, boolean numeric, float weight) {}
+    public record Column(String label, boolean numeric, float weight, String group, int span) {
+        public Column(String label, boolean numeric, float weight) {
+            this(label,numeric,weight,"",1);
+        }
+    }
+
+    public boolean grouped() {
+        return columns.stream().anyMatch(c -> c.span()>1);
+    }
 
     public record Row(
             List<String> cells,

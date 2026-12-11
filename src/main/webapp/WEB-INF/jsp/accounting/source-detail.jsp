@@ -1,14 +1,19 @@
 <%@ page contentType="text/html; charset=UTF-8" pageEncoding="UTF-8" %>
+<%@ taglib prefix="c" uri="jakarta.tags.core" %>
+<%@ taglib prefix="spring" uri="http://www.springframework.org/tags" %>
+<c:set var="breadcrumbCurrentText" value="${empty source.reference() ? source.id() : source.reference()}"/>
 <%@ include file="/WEB-INF/jsp/shared/header.jspf" %>
-
-<div class="app-page-header"><h1 class="app-page-title"><spring:message code="gl.source.details"/></h1>
-</div>
-<section class="erp-resource-section"><h2><spring:message code="gl.source"/></h2><div class="fcms-section-body"><dl class="fcms-details">
- <div><dt><spring:message code="common.reference"/></dt><dd><c:out value="${source.id()}"/></dd></div><div><dt><spring:message code="gl.source.kind"/></dt><dd><spring:message code="gl.source.kind.${source.kind()}"/></dd></div><div><dt><spring:message code="gl.source.reference"/></dt><dd><c:out value="${source.reference()}"/></dd></div><div><dt><spring:message code="common.date"/></dt><dd><c:out value="${appTime:date(source.date())}"/></dd></div><div><dt><spring:message code="gl.source.amount"/></dt><dd><c:out value="${source.signedAmount()}"/></dd></div><div><dt><spring:message code="gl.source.state"/></dt><dd><spring:message code="status.${source.state()}"/></dd></div><div><dt><spring:message code="gl.source.coverage"/></dt><dd><spring:message code="status.${item.coverage()}"/></dd></div><div><dt><spring:message code="gl.source.actor"/></dt><dd><c:out value="${source.actorId()}"/></dd></div><div><dt><spring:message code="common.description"/></dt><dd><c:out value="${source.description()}"/></dd></div>
+<div class="resource-detail">
+<ui:detailHeader title="${breadcrumbCurrentText}"></ui:detailHeader>
+<section class="erp-resource-section detail-section"><h2><spring:message code="detail.summary"/></h2><div class="fcms-section-body"><dl class="detail-facts">
+ <div><dt><spring:message code="common.reference"/></dt><dd><ui:detailValue value="${source.id()}" copy="true"/></dd></div><div><dt><spring:message code="gl.source.kind"/></dt><dd><spring:message code="gl.source.kind.${source.kind()}"/></dd></div><div><dt><spring:message code="gl.source.reference"/></dt><dd><ui:detailValue value="${source.reference()}" copy="true"/></dd></div><div><dt><spring:message code="common.date"/></dt><dd><c:out value="${appTime:date(source.date())}"/></dd></div><div><dt><spring:message code="gl.source.amount"/></dt><dd><c:out value="${source.signedAmount()}"/></dd></div><div><dt><spring:message code="gl.source.state"/></dt><dd><ui:detailStatus state="${source.state()}"/></dd></div><div><dt><spring:message code="gl.source.coverage"/></dt><dd><ui:detailStatus state="${item.coverage()}"/></dd></div><div><dt><spring:message code="gl.source.actor"/></dt><dd><c:out value="${source.actorId()}"/></dd></div><div><dt><spring:message code="common.description"/></dt><dd><c:out value="${source.description()}"/></dd></div>
  <c:if test="${not empty source.reversesId()}"><div><dt><spring:message code="ledger.reversalOf"/></dt><dd><a class="resource-table-id-link" href="<c:url value='/accounting/sources/${source.reversesKind()}/${source.reversesId()}'/>"><c:out value="${source.reversesId()}"/></a></dd></div></c:if>
  <c:if test="${not empty item.journalId()}"><div><dt><spring:message code="gl.voucherId"/></dt><dd><a class="resource-table-id-link" href="<c:url value='/accounting/journals/${item.journalId()}'/>"><c:out value="${item.journalId()}"/></a></dd></div></c:if>
  </dl></div></section>
- <c:if test="${not empty mapping}"><section class="erp-resource-section"><h2><spring:message code="config.template"/></h2><div class="fcms-section-body"><dl class="fcms-details">
+ <div data-detail-panels>
+<c:if test="${not empty mapping or (workspace.exactReversal and not empty workspace.original) or (workspace.preparable and permissions.contains('accounting.write') and (not workspace.exactReversal or permissions.contains('accounting.reverse'))) or not empty prepareError}">
+<div id="detail-configuration" data-detail-panel="<spring:message code='detail.configuration'/>">
+<c:if test="${not empty mapping}"><section class="erp-resource-section"><h2><spring:message code="config.template"/></h2><div class="fcms-section-body"><dl class="detail-facts">
  <div><dt><spring:message code="config.transaction"/></dt><dd><a class="resource-table-id-link" href="<c:url value='/accounting/config/transactions/${mapping.transactionId()}'><c:param name='review' value='${mapping.id()}'/></c:url>"><c:out value="${mapping.transactionCode()}"/></a></dd></div>
  <div><dt><spring:message code="config.event"/></dt><dd><spring:message code="gl.event.${mapping.event()}"/></dd></div>
  <div><dt><spring:message code="gl.policy"/></dt><dd><c:out value="${mapping.policyReference()}"/></dd></div>
@@ -27,11 +32,16 @@
  <form:errors path="" element="div" cssClass="fcms-alert" role="alert"/>
  <c:if test="${workspace.preparable and permissions.contains('accounting.write') and (not workspace.exactReversal or permissions.contains('accounting.reverse'))}"><div class="fcms-form-actions"><button class="app-btn btn-launch" type="submit"><spring:message code="gl.source.prepare"/></button></div></c:if>
  </form:form></div></section></c:if>
- <section class="erp-table-wrap" data-resource-table="${resourceKey}" data-table-selection="single" data-table-page-size="${query.size}" data-table-page-size-options="10 25 50 100">
+ </div>
+</c:if>
+<div id="detail-attempts" data-detail-panel="<spring:message code='gl.source.attempts'/>">
+<section class="erp-table-wrap" data-resource-table="${resourceKey}" data-table-selection="single" data-table-page-size="${query.size}" data-table-page-size-options="10 25 50 100">
  <div class="app-table-titlebar"><h2><spring:message code="gl.source.attempts"/></h2></div><%@ include file="/WEB-INF/jsp/reusableuicomponents/register-filters.jspf" %>
  <div class="erp-table-scroll"><table class="erp-table"><thead><tr><th data-table-sort-key="id" data-table-sort-asc="id" data-table-sort-desc="id"><spring:message code="gl.voucherId"/></th><th data-table-sort-key="mapping" data-table-sort-asc="mapping" data-table-sort-desc="mapping"><spring:message code="config.transaction"/></th><th data-table-sort-key="evidence" data-table-sort-asc="evidence" data-table-sort-desc="evidence"><spring:message code="gl.evidence"/></th><th data-table-sort-key="status" data-table-sort-asc="status" data-table-sort-desc="status"><spring:message code="common.status"/></th><th data-table-sort-key="date" data-table-sort-asc="date" data-table-sort-desc="date"><spring:message code="gl.mapping.createdAt"/></th><th data-table-sort-key="maker" data-table-sort-asc="maker" data-table-sort-desc="maker"><spring:message code="gl.maker"/></th><th data-table-actions-header><spring:message code="common.actions"/></th></tr></thead><tbody>
  <c:forEach items="${records.rows()}" var="row"><tr><td><a class="resource-table-id-link" href="<c:url value='/accounting/journals/${row.id()}'/>"><c:out value="${row.id()}"/></a></td><td><c:if test="${not empty row.mappingId()}"><a class="resource-table-id-link" href="<c:url value='/accounting/config/transactions/${row.transactionId()}'><c:param name='review' value='${row.mappingId()}'/></c:url>"><c:out value="${row.transactionCode()}"/></a></c:if></td><td><c:out value="${row.evidence()}"/></td><td><spring:message code="status.${row.state()}"/></td><td><c:out value="${appTime:display(row.linkedAt())}"/></td><td><c:out value="${row.maker()}"/></td><td><a class="app-btn btn-neutral" href="<c:url value='/accounting/journals/${row.id()}'/>"><spring:message code="common.view"/></a></td></tr></c:forEach>
  <c:if test="${empty records.rows()}"><tr><td colspan="7"><spring:message code="common.noRecords"/></td></tr></c:if></tbody></table></div><%@ include file="/WEB-INF/jsp/reusableuicomponents/register-pager.jspf" %>
  </section>
-
+</div>
+</div>
+</div>
 <%@ include file="/WEB-INF/jsp/shared/footer.jspf" %>

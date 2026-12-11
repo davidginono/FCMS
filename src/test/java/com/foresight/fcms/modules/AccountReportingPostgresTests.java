@@ -185,7 +185,12 @@ class AccountReportingPostgresTests {
         }
         actor(maker);
         cash = account("111001", "Bank", "ASSET", true);
-        contra = account("111002", "Contra reserve", "ASSET", false);
+        // Older books can have a noncash reserve in the family now reserved for money accounts.
+        contra = db.queryForObject("""
+                insert into gl_accounts(code,name,classification,normal_balance,depth,parent_id,cash_account,created_by)
+                select '111002','Contra reserve 4','ASSET','DEBIT',4,id,false,?
+                from gl_accounts where code='111000' returning id
+                """, Long.class, makerId);
         equipment = account("121001", "Equipment", "ASSET", false);
         income = account("511001", "Revenue", "INCOME", false);
         expense = account("411001", "Expense", "EXPENSE", false);
@@ -362,7 +367,7 @@ class AccountReportingPostgresTests {
                                                                                 .parentId()))
                         .findFirst()
                         .orElseThrow();
-        assertEquals(List.of("111000", "Cash and Bank", "1", "780.00", "580.00"), cashLine.cells());
+        assertEquals(List.of("111000", "Cash and cash equivalents", "1", "780.00", "580.00"), cashLine.cells());
         var notes =
                 presentation.statement(
                         "notes", statements.comparison("notes", start, today), Locale.ENGLISH);
@@ -1032,6 +1037,100 @@ class AccountReportingPostgresTests {
                 assertEquals(expected, observed, direction + " page " + page);
             }
         }
+    }
+
+    @Test
+    @Order(13)
+    void incomeTaxUsesOnlyReviewedPostingAccountsAndReconcilesAllSurfaces() throws Exception {
+        String type = "income-statement";
+        String profitBefore = "gl.presentation.profitBeforeTax";
+        String tax = "gl.presentation.incomeTax";
+        String profitAfter = "gl.presentation.profitAfterTax";
+        var q = query();
+        q.setFrom(start);
+        q.setTo(today);
+        assertNull(statements.comparison(type, start, today).incomeStatementTotals(false).incomeTax());
+        assertThrows(IllegalArgumentException.class, () -> drill.accounts(type, tax, q));
+        var invalidMapping = form(liability, "INCOME_TAX", null, "");
+        assertThrows(IllegalArgumentException.class, () -> settings.propose(liability, invalidMapping));
+        assertThrows(DataIntegrityViolationException.class, () -> db.update("""
+                insert into gl_account_reporting(account_id,account_version,base_id,section,reason,maker_id,request_key,payload_hash)
+                values (?,?,?,?,?,?,?,?)
+                """, liability, invalidMapping.getAccountVersion(), invalidMapping.getBaseId(), "INCOME_TAX",
+                invalidMapping.getReason(), makerId, invalidMapping.getRequestKey(), "0".repeat(64)));
+
+        long unusedTax = account("411003", "Income tax without activity", "EXPENSE", false);
+        approve(unusedTax, "INCOME_TAX", null, "");
+        var zero = statements.comparison(type, start, today);
+        amount("0.00", zero.incomeStatementTotals(false).incomeTax());
+        amount("120.00", zero.incomeStatementTotals(false).profitBeforeTax());
+
+        String accountPath = "/accounting/accounts/" + expense;
+        String proposalPath = accountPath + "/reporting";
+        var makerWeb = login(maker);
+        var create = get(makerWeb, proposalPath + "/new?lang=en");
+        assertEquals(200, create.statusCode());
+        assertTrue(create.body().contains("value=\"INCOME_TAX\""));
+        var fields = hidden(create.body());
+        fields.put("reason", "Review posted tax expense");
+        fields.put("section", "CURRENT_ASSETS");
+        var invalid = post(makerWeb, proposalPath, fields);
+        assertEquals(200, invalid.statusCode());
+        assertTrue(invalid.body().contains("id=\"section-error\""));
+        assertTrue(invalid.body().contains("aria-invalid=\"true\""));
+        fields.put("section", "INCOME_TAX");
+        var noCsrf = new LinkedHashMap<>(fields);
+        noCsrf.remove("_csrf");
+        assertEquals(403, post(makerWeb, proposalPath, noCsrf).statusCode());
+        var submitted = post(makerWeb, proposalPath, fields);
+        assertEquals(302, submitted.statusCode());
+        String detail = CreationFeedback.follow(makerWeb, submitted);
+        long revision = Long.parseLong(detail.substring(detail.lastIndexOf('/') + 1));
+        assertTrue(get(makerWeb, detail).body().contains("Income tax expense"));
+        amount("0.00", statements.comparison(type, start, today).incomeStatementTotals(false).incomeTax());
+        actor(maker);
+        var independent = assertThrows(IllegalArgumentException.class,
+                () -> settings.decide(expense, revision, decision(0, "approve")));
+        assertEquals("gl.reporting.independent", independent.getMessage());
+        actor("admin@fcms.local");
+        settings.decide(expense, revision, decision(0, "approve"));
+
+        var comparison = statements.comparison(type, start, today);
+        assertTrue(comparison.reportingVersionIds().contains(revision));
+        amount("200.00", comparison.incomeStatementTotals(false).profitBeforeTax());
+        amount("80.00", comparison.incomeStatementTotals(false).incomeTax());
+        amount("120.00", comparison.current().profit());
+        amount("100.00", comparison.incomeStatementTotals(true).profitBeforeTax());
+        amount("20.00", comparison.incomeStatementTotals(true).incomeTax());
+        amount("80.00", comparison.previous().profit());
+
+        amount("200.00", drill.accounts(type, profitBefore, q).total());
+        amount("80.00", drill.accounts(type, tax, q).total());
+        amount("120.00", drill.accounts(type, profitAfter, q).total());
+        amount("0.00", drill.accounts(type, "group-" + accounts.account(expense).parentId(), q).total());
+        assertThrows(IllegalArgumentException.class, () -> drill.entries(type, profitBefore, expense, q));
+        assertEquals(2, drill.entries(type, tax, expense, q).records().rows().size());
+        q.setFrom(comparison.previousFrom());
+        q.setTo(comparison.previousTo());
+        amount("20.00", drill.accounts(type, tax, q).total());
+
+        var web = login("admin@fcms.local");
+        String route = "/accounting/statements/" + type;
+        String dates = "?from=" + start + "&to=" + today;
+        for (String language : List.of("en", "sw")) {
+            String expected = language.equals("en") ? "Profit after tax" : "Faida baada ya kodi";
+            var preview = get(web, route + dates + "&lang=" + language);
+            var print = get(web, route + "/print" + dates + "&lang=" + language);
+            var pdf = get(web, route + "/print.pdf" + dates + "&lang=" + language);
+            assertEquals(200, preview.statusCode());
+            assertEquals(200, print.statusCode());
+            assertEquals(200, pdf.statusCode());
+            assertTrue(preview.body().contains(expected));
+            assertTrue(print.body().contains(expected));
+            assertTrue(pdf.body().startsWith("%PDF-"));
+            assertTrue(preview.body().contains(route + "/lines/" + tax + dates.replace("&", "&amp;")));
+        }
+        assertEquals(403, get(login(staff), route + "/lines/" + tax + dates).statusCode());
     }
 
     @AfterAll

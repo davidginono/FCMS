@@ -18,6 +18,8 @@ The original company artwork was copied unchanged under src/main/resources/sales
 
 At most two sales PDFs render concurrently per node; excess requests fail with the existing export-busy response. Documents are bounded by the item/description limits. Long descriptions continue onto pages with repeated company/customer/table headers; totals and payment/stamp details belong to the final table page, and terms receive their own continuation pages.
 
+Sales and voucher PDF exports share the invoice stationery drawing code. Sales retains its customer, terms, payment and office-use sections. Voucher exports apply the same paper and artwork to voucher particulars, amounts and posting records.
+
 ## Rollout
 
 Back up and test the forward migration on a copy first. No PHP records are silently imported. Importing historical prospective clients/invoices requires a reviewed mapping, provenance and reconciliation of item totals, document numbers and revision identities. Application rollback retains all new rows and revision evidence; do not drop them to make an older binary appear compatible.

@@ -18,12 +18,12 @@ public class SecurityConfig {
     SecurityFilterChain securityFilterChain(
             HttpSecurity http, org.springframework.security.core.session.SessionRegistry sessions)
             throws Exception {
-        var adminLogin = new org.springframework.security.web.authentication.SavedRequestAwareAuthenticationSuccessHandler();
-        adminLogin.setDefaultTargetUrl("/dashboard");
-        adminLogin.setAlwaysUseDefaultTargetUrl(true);
-        var staffLogin = new org.springframework.security.web.authentication.SavedRequestAwareAuthenticationSuccessHandler();
-        staffLogin.setDefaultTargetUrl("/staff/dashboard");
-        staffLogin.setAlwaysUseDefaultTargetUrl(true);
+        var usersLogin = new org.springframework.security.web.authentication.SavedRequestAwareAuthenticationSuccessHandler();
+        usersLogin.setDefaultTargetUrl("/admin/users");
+        usersLogin.setAlwaysUseDefaultTargetUrl(true);
+        var overviewLogin = new org.springframework.security.web.authentication.SavedRequestAwareAuthenticationSuccessHandler();
+        overviewLogin.setDefaultTargetUrl("/overview");
+        overviewLogin.setAlwaysUseDefaultTargetUrl(true);
         http.authorizeHttpRequests(
                         authorize ->
                                 authorize
@@ -47,10 +47,18 @@ public class SecurityConfig {
                                         .permitAll()
                                         .requestMatchers("/accounting/books", "/accounting/books/**",
                                                 "/accounting/periods", "/accounting/periods/**",
+                                                "/accounting/legacy-finance", "/accounting/legacy-finance/**",
                                                 "/accounting/equity-reporting", "/accounting/equity-reporting/**")
                                         .authenticated()
+                                        .requestMatchers("/overview").hasAuthority("dashboard.read")
                                         .requestMatchers("/accounting/dashboard")
                                         .hasAuthority("workspace.accounting")
+                                        .requestMatchers("/accounting/config/transactions/client-finance", "/accounting/config/transactions/client-finance/**")
+                                        .hasAuthority("client.accounts.read")
+                                        .requestMatchers("/accounting/config/periods", "/accounting/config/periods/**", "/accounting/depreciation", "/accounting/depreciation/**")
+                                        .access(org.springframework.security.authorization.AuthorizationManagers.allOf(
+                                                org.springframework.security.authorization.AuthorityAuthorizationManager.hasAuthority("workspace.accounting"),
+                                                org.springframework.security.authorization.AuthorityAuthorizationManager.hasAuthority("accounting.read")))
                                         .requestMatchers("/accounting/config/**", "/accounting/sources/**", "/accounting/accounts", "/accounting/accounts/new", "/accounting/journals", "/accounting/journals/new", "/accounting/journals/*/edit", "/accounting/vouchers/**")
                                         .hasAuthority("workspace.accounting")
                                         .requestMatchers("/accounting/**")
@@ -69,6 +77,7 @@ public class SecurityConfig {
                                         .hasAuthority("sales.prospect.read")
                                         .requestMatchers("/sales/invoices/**")
                                         .hasAuthority("sales.invoice.read")
+                                        .requestMatchers("/catalog/**").hasAnyAuthority("catalog.manage","client.read","accounting.setup")
                                         .requestMatchers("/clients/**")
                                         .hasAuthority("client.read")
                                         .requestMatchers("/tasks/**")
@@ -92,7 +101,15 @@ public class SecurityConfig {
                                         .authenticated()
                                         .anyRequest()
                                         .denyAll())
-                .sessionManagement(session -> session.maximumSessions(5).sessionRegistry(sessions))
+                .headers(headers -> headers.frameOptions(frame -> frame.disable())
+                        .addHeaderWriter((request, response) -> {
+                            // Preserve the authorized client print header. Default to denying frames.
+                            if (!response.containsHeader("X-Frame-Options"))
+                                response.setHeader("X-Frame-Options", "DENY");
+                        }))
+                .sessionManagement(session -> session.maximumSessions(5)
+                        .sessionRegistry(sessions)
+                        .expiredUrl("/login?expired"))
                 .exceptionHandling(errors -> errors.accessDeniedHandler(
                         new com.foresight.fcms.auth.UserFormCsrfFailureHandler()))
                 .formLogin(
@@ -101,9 +118,11 @@ public class SecurityConfig {
                                         .loginProcessingUrl("/login")
                                         .usernameParameter("email")
                                         .successHandler((request, response, authentication) -> {
-                                            boolean admin = authentication.getAuthorities().stream()
-                                                    .anyMatch(a -> java.util.Set.of("workspace.admin","workspace.accounting","workspace.director").contains(a.getAuthority()));
-                                            (admin ? adminLogin : staffLogin)
+                                            var claims = authentication.getAuthorities();
+                                            boolean usersHome = !claims.contains(new org.springframework.security.core.authority.SimpleGrantedAuthority("dashboard.read"))
+                                                    && claims.contains(new org.springframework.security.core.authority.SimpleGrantedAuthority("workspace.admin"))
+                                                    && claims.contains(new org.springframework.security.core.authority.SimpleGrantedAuthority("iam.user.read"));
+                                            (usersHome ? usersLogin : overviewLogin)
                                                     .onAuthenticationSuccess(request, response, authentication);
                                         })
                                         .failureUrl("/login?error")

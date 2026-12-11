@@ -1,5 +1,7 @@
 # Accounting workspace retirement
 
+V65 introduced a separate financial period configuration workspace at `/accounting/config/periods`. See [the current operating instructions](operations.md#accounting-cutover-integration-contract) for the Draft → Open → Closed workflow. The original routes and other retirement decisions below describe the earlier change.
+
 The requested removal retires Equity reporting, Equity movements, Accounting books and Accounting periods management. Navigation, breadcrumb targets, controllers, forms, management DTOs and exclusive application commands are removed. The Finance cutover/period mutation adapter is removed because it had no surviving production caller.
 
 Old bookmarks and requests under `/accounting/books`, `/accounting/periods` and `/accounting/equity-reporting` receive an empty HTTP 410 response with no-store caching through the shared retired-workspace handler. This covers descendants and all HTTP methods. Authentication and CSRF remain enabled. This terminal handler exists for previously exposed bookmarks, including the equity movements URL shown in the request; it does not retain a compatibility workflow.

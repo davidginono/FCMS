@@ -38,7 +38,7 @@ import java.util.regex.Pattern;
         })
 @EnabledIfEnvironmentVariable(
         named = "FCMS_TEST_DB_URL",
-        matches = "jdbc:postgresql://127.0.0.1:5432/fcms_codex_verify_.*")
+        matches = "jdbc:postgresql://127[.]0[.]0[.]1:[0-9]{1,5}/fcms_codex_verify_[a-zA-Z0-9_]+")
 @TestInstance(TestInstance.Lifecycle.PER_CLASS)
 class StaffReportAssignmentParityIntegrationTests {
     static final String SCHEMA =
@@ -665,14 +665,15 @@ class StaffReportAssignmentParityIntegrationTests {
         fields.put("endAt", "2026-11-01T17:00");
         var saved = post(web, "/staff-reports", fields);
         assertEquals(302, saved.statusCode());
-        String path = URI.create(saved.headers().firstValue("location").orElseThrow()).getPath();
+        assertEquals("/staff-reports", URI.create(saved.headers().firstValue("location").orElseThrow()).getPath());
+        String path = URI.create(CreationFeedback.follow(web, saved)).getPath();
         long id = Long.parseLong(path.substring(path.lastIndexOf('/') + 1));
         actor("report-maker");
         var r = work.find(REPORT, id);
         assertEquals(owner, r.ownerId());
         assertEquals(maker, r.createdBy());
         assertEquals(maker, r.preparedBy());
-        var detail = get(web, path + "?saved");
+        var detail = get(web, path);
         assertEquals(200, detail.statusCode());
         assertTrue(detail.body().contains("Synthetic report-maker"));
         assertTrue(detail.body().contains("/actions/submit"));

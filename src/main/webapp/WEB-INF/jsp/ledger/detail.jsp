@@ -1,14 +1,17 @@
 <%@ page contentType="text/html; charset=UTF-8" pageEncoding="UTF-8" %>
+<%@ taglib prefix="c" uri="jakarta.tags.core" %>
+<%@ taglib prefix="spring" uri="http://www.springframework.org/tags" %>
+<c:set var="breadcrumbCurrentText" value="${record.reference()}"/>
 <%@ include file="/WEB-INF/jsp/shared/header.jspf" %>
-<div class="app-page-header">
-<h1 class="app-page-title">
-<c:out value="${record.reference()}" />
-</h1>
+<div class="resource-detail">
+<ui:detailHeader title="${breadcrumbCurrentText}"><ui:detailActions>
 <button class="app-btn btn-neutral" type="button" data-print-page>
 <ui:reportExport format="print"/>
-</button><a class="app-btn btn-neutral" href="<c:url value='${baseUrl}/${record.id()}/print.pdf'/>"><ui:reportExport format="pdf"/></a>
-</div>
-<dl class="fcms-details">
+</button>
+<a class="app-btn btn-neutral" href="<c:url value='${baseUrl}/${record.id()}/print.pdf'/>"><ui:reportExport format="pdf"/></a>
+</ui:detailActions></ui:detailHeader>
+<ui:detailSection label="detail.summary">
+<dl class="detail-facts">
 <div>
 <dt>
 <spring:message code="common.date" />
@@ -22,7 +25,7 @@
 <spring:message code="common.reference" />
 </dt>
 <dd>
-<c:out value="${record.reference()}" />
+<ui:detailValue value="${record.reference()}" copy="true"/>
 </dd>
 </div>
 <div>
@@ -122,6 +125,7 @@
 </div>
 </c:if>
 </dl>
+</ui:detailSection>
 <c:if test="${permissions.contains('finance.reverse') && record.actorId()!=actorId && empty record.reversedBy() && empty record.reversalOf()}">
 <details class="fcms-form-section">
 <summary>
@@ -143,4 +147,5 @@
 </form>
 </details>
 </c:if>
+</div>
 <%@ include file="/WEB-INF/jsp/shared/footer.jspf" %>

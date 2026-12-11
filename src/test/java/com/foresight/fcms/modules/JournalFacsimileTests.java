@@ -6,7 +6,7 @@ import com.foresight.fcms.accounting.dto.AccountingViews.*;
 import com.foresight.fcms.accounting.service.*;
 import com.foresight.fcms.accounting.service.JournalDocumentService.VoucherDocument;
 import com.foresight.fcms.accounting.view.AmountInWords;
-import com.foresight.fcms.accounting.view.JournalStationery;
+import com.foresight.fcms.shared.view.InvoiceDocument;
 import com.lowagie.text.pdf.PdfReader;
 import com.lowagie.text.pdf.parser.PdfTextExtractor;
 
@@ -21,7 +21,7 @@ import java.time.*;
 import java.util.*;
 
 class JournalFacsimileTests {
-    private static final Path OUTPUT = Path.of(".verification/journal-facsimile");
+    private static final Path OUTPUT = Path.of(".verification/invoice-voucher-stationery");
 
     static AccountingDocumentPdfService service() {
         var messages = new ResourceBundleMessageSource();
@@ -100,14 +100,14 @@ class JournalFacsimileTests {
                 List.of());
     }
 
-    static JournalStationery.Source display(
+    static InvoiceDocument.Source display(
             AccountingDocumentPdfService service, VoucherDocument source, Locale locale)
             throws Exception {
         var method =
                 AccountingDocumentPdfService.class.getDeclaredMethod(
-                        "journalStationery", VoucherDocument.class, Locale.class);
+                        "stationery", VoucherDocument.class, Locale.class);
         method.setAccessible(true);
-        return (JournalStationery.Source) method.invoke(service, source, locale);
+        return (InvoiceDocument.Source) method.invoke(service, source, locale);
     }
 
     @Test
@@ -115,31 +115,20 @@ class JournalFacsimileTests {
         var service = service();
         var source = document("JOURNAL", false, false, Locale.ENGLISH);
         var display = display(service, source, Locale.ENGLISH);
-        assertEquals(3, display.rows().size());
-        assertEquals(
-                List.of("100.35", "49.65", ""),
-                display.rows().stream().map(JournalStationery.Row::debit).toList());
-        assertEquals(
-                List.of("", "", "150.00"),
-                display.rows().stream().map(JournalStationery.Row::credit).toList());
+        assertEquals(List.of("100.35", "49.65", "150.00"),
+                display.items().stream().map(InvoiceDocument.Item::amount).toList());
         for (int i = 0; i < 3; i++) {
-            assertEquals(Integer.toString(i + 1), display.rows().get(i).number());
-            assertEquals(
-                    source.journal().lines().get(i).description(),
-                    display.rows().get(i).particulars());
-            assertTrue(
-                    display.rows()
-                            .get(i)
-                            .ledger()
-                            .contains(source.journal().lines().get(i).accountCode()));
+            var line = source.journal().lines().get(i);
+            String description = display.items().get(i).description();
+            assertTrue(description.startsWith(line.description() + "\n"));
+            assertTrue(description.contains(line.accountCode()));
+            assertTrue(description.contains(i < 2 ? "Debit" : "Credit"));
         }
-        assertEquals(
-                List.of("150.00", "150.00", "150.00"),
-                display.totals().stream().map(t -> t.value()).toList());
+        assertEquals("150.00", display.amount());
     }
 
     @Test
-    void journalOpeningAndReversalUseOriginalGeometryAndCompleteProvenance() throws Exception {
+    void journalOpeningAndReversalUseInvoicePaperAndCompleteProvenance() throws Exception {
         Files.createDirectories(OUTPUT);
         var service = service();
         for (String kind : List.of("JOURNAL", "OPENING", "REVERSAL")) {
@@ -150,7 +139,7 @@ class JournalFacsimileTests {
                 var extract = new PdfTextExtractor(reader);
                 var all = new StringBuilder();
                 assertEquals(595.27563, reader.getPageSize(1).getWidth(), .01);
-                assertEquals(841.8898, reader.getPageSize(1).getHeight(), .01);
+                assertEquals(249 * 72 / 25.4, reader.getPageSize(1).getHeight(), .01);
                 for (int i = 1; i <= reader.getNumberOfPages(); i++) {
                     String page = extract.getTextFromPage(i);
                     all.append(page);
@@ -180,7 +169,7 @@ class JournalFacsimileTests {
                                 reader.getPageContent(1),
                                 java.nio.charset.StandardCharsets.ISO_8859_1);
                 assertTrue(
-                        graphics.contains("523 38 re"), "Original journal table heading rectangle");
+                        graphics.contains(" Do") && graphics.contains("0 1 1 rg"), "Invoice artwork and cyan amount columns");
                 reader.close();
                 String name = kind.toLowerCase(Locale.ROOT) + "-" + locale.getLanguage();
                 Files.write(OUTPUT.resolve("spring-" + name + ".pdf"), bytes);
@@ -196,8 +185,8 @@ class JournalFacsimileTests {
         var service = service();
         var source = document("JOURNAL", true, false, Locale.ENGLISH);
         var display = display(service, source, Locale.ENGLISH);
-        assertEquals("", display.posting().get(1).value());
-        assertEquals("", display.posting().get(2).value());
+        assertFalse(display.notes().contains("Test Checker"));
+        assertFalse(display.notes().contains("EAT"));
         var reader = new PdfReader(service.voucher(source, Locale.ENGLISH));
         StringBuilder text = new StringBuilder();
         var extract = new PdfTextExtractor(reader);

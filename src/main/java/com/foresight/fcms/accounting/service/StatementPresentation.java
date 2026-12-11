@@ -143,6 +143,9 @@ public class StatementPresentation {
         var rows = new ArrayList<Row>();
         switch (type) {
             case "income-statement" -> {
+                var currentTotals = source.incomeStatementTotals(false);
+                var priorTotals = source.incomeStatementTotals(true);
+                boolean taxMapped = currentTotals.incomeTax() != null;
                 group(
                         type,
                         "INCOME",
@@ -157,16 +160,32 @@ public class StatementPresentation {
                         type,
                         "EXPENSE",
                         "gl.expenses",
-                        "gl.presentation.totalExpenses",
-                        current.expenses(),
-                        prior == null ? null : prior.expenses(),
+                        taxMapped ? "gl.presentation.expensesBeforeTax" : "gl.presentation.totalExpenses",
+                        currentTotals.expensesBeforeTax(),
+                        priorTotals.expensesBeforeTax(),
                         source,
                         rows,
                         locale);
                 rows.add(
                         summary(
-                                "gl.presentation.surplus",
-                                "report.profit",
+                                "gl.presentation.profitBeforeTax",
+                                taxMapped ? "gl.presentation.profitBeforeTax" : null,
+                                currentTotals.profitBeforeTax(),
+                                priorTotals.profitBeforeTax(),
+                                true,
+                                locale));
+                rows.add(
+                        summary(
+                                "gl.presentation.incomeTax",
+                                taxMapped ? "gl.presentation.incomeTax" : null,
+                                currentTotals.incomeTax(),
+                                priorTotals.incomeTax(),
+                                false,
+                                locale));
+                rows.add(
+                        summary(
+                                taxMapped ? "gl.presentation.profitAfterTax" : "gl.presentation.surplus",
+                                taxMapped ? "gl.presentation.profitAfterTax" : "report.profit",
                                 current.profit(),
                                 prior == null ? null : prior.profit(),
                                 true,
@@ -722,7 +741,7 @@ public class StatementPresentation {
                                                         DateTimeFormatter.ofPattern(
                                                                 "d MMMM uuuu", locale));
                         case "profit" -> label("gl.equity.profit", locale);
-                        default -> label("gl.equity.movement." + row.key(), locale);
+                        default -> row.name()!=null && !row.name().isBlank() ? (locale.getLanguage().equals("sw") && row.nameSw()!=null && !row.nameSw().isBlank()?row.nameSw():row.name()) : label("gl.equity.movement." + row.key(), locale);
                     };
             var cells = new ArrayList<String>();
             cells.add(text);

@@ -2,3 +2,26 @@
 <c:choose><c:when test="${activityEdit}"><form:hidden path="code"/><dl class="fcms-details"><div><dt><spring:message code="gl.code"/></dt><dd><c:out value="${activity.code()}"/></dd></div></dl></c:when><c:otherwise/></c:choose>
 <ui:field path="name" label="common.name" type="text"/>
 <div class="fcms-field"><label for="activityDescription"><spring:message code="common.description"/></label><form:textarea path="description" id="activityDescription" maxlength="500"/><form:errors path="description" cssClass="fcms-error"/></div>
+
+<div class="fcms-field">
+    <label for="clientMode"><spring:message code="service.activity.mode"/></label>
+    <form:select path="clientMode" id="clientMode">
+        <c:forTokens items="NONE,CLIENT,FEE,COST,CREDIT,SMS" delims="," var="clientModeOption">
+            <form:option value="${clientModeOption}"><spring:message code="service.activity.${clientModeOption}"/></form:option>
+        </c:forTokens>
+    </form:select>
+    <form:errors path="clientMode" cssClass="fcms-error"/>
+</div>
+<div class="fcms-field">
+    <label for="receivableAccountId"><spring:message code="service.activity.receivableAccount"/></label>
+    <form:select path="receivableAccountId" id="receivableAccountId" data-choice-url="${pageContext.request.contextPath}/accounting/config/activities/receivable-accounts">
+        <form:option value=""/>
+        <c:if test="${not empty selectedReceivable}"><form:option value="${selectedReceivable.id()}" label="${selectedReceivable.name()}"/></c:if>
+        <c:forEach items="${receivableChoices}" var="receivableOption">
+            <c:if test="${empty selectedReceivable or selectedReceivable.id() ne receivableOption.id()}">
+                <form:option value="${receivableOption.id()}" label="${receivableOption.name()}"/>
+            </c:if>
+        </c:forEach>
+    </form:select>
+    <form:errors path="receivableAccountId" cssClass="fcms-error"/>
+</div>

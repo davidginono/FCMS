@@ -15,6 +15,11 @@ import java.time.*;
 import java.util.*;
 
 class SalesPdfTests {
+    @org.junit.jupiter.api.BeforeAll
+    static void outputDirectory() throws Exception {
+        Files.createDirectories(Path.of(".verification/sales-facsimile"));
+    }
+
     static SalesForm reference() {
         var f = new SalesForm();
         f.setDocumentNumber("RIBBON-TEST");

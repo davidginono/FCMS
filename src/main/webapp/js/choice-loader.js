@@ -21,8 +21,59 @@
   select.addEventListener('fcms:choices-reset',()=>{invalidate();opened=false;page=0;ui.input.value='';ui.setLoading(false);ui.setError?.('');});
   window.AppSearch.bind(ui.input,()=>fetchChoices(true),invalidate);ui.more.addEventListener('click',()=>{if(hasNext){if(!retry)page++;void fetchChoices(false);}});
   select.addEventListener('neo-select:open',()=>{if(!opened){opened=true;void fetchChoices(true);}});select.addEventListener('neo-select:close',()=>{invalidate();ui.setLoading(false);opened=false;});window.addEventListener('pagehide',invalidate,{once:true});
- });}
- window.FcmsChoices={init};document.addEventListener('DOMContentLoaded',()=>{
-  init();document.querySelectorAll('[data-team-picker]').forEach(picker=>{const choice=picker.querySelector('select'),members=picker.querySelector('[data-team-members]'),type=picker.closest('form').querySelector('[name=workType]'),add=picker.querySelector('[data-team-add]');const owner=picker.closest('form').querySelector('[name=ownerId]');const sync=()=>{if(owner)picker.dataset.teamOwner=owner.value;const visible=type.value==='GROUP';picker.hidden=!visible;choice.disabled=!visible;members.querySelectorAll('input[type=checkbox]').forEach(box=>box.disabled=!visible);const others=[...members.querySelectorAll('input:checked')].filter(box=>box.value!==picker.dataset.teamOwner).length;add.disabled=!visible||(others>=19&&choice.value!==picker.dataset.teamOwner);};type.addEventListener('change',sync);owner?.addEventListener('change',sync);picker.addEventListener('change',sync);sync();add.addEventListener('click',()=>{if(!choice.value)return;const existing=[...members.querySelectorAll('input')].find(c=>c.value===choice.value);if(existing){existing.checked=true;existing.dispatchEvent(new Event('change',{bubbles:true}));return;}if(members.querySelectorAll('input:checked').length>=20)return;const label=document.createElement('label'),box=document.createElement('input');box.type='checkbox';box.name='participants';box.value=choice.value;box.checked=true;label.append(box,document.createTextNode(choice.selectedOptions[0].textContent));members.append(label);box.dispatchEvent(new Event('change',{bubbles:true}));box.focus();});});
  });
+  initTeams(root);
+ }
+ function initTeams(root) {
+  root.querySelectorAll('[data-team-picker]').forEach(picker => {
+   if (picker.dataset.teamReady) return;
+   picker.dataset.teamReady = 'true';
+   const form = picker.closest('form');
+   form.querySelector('[data-native-team]')?.remove();
+   const choice = picker.querySelector('select');
+   const members = picker.querySelector('[data-team-members]');
+   const type = form.querySelector('[name=workType]');
+   const owner = form.querySelector('[name=ownerId]');
+   const add = picker.querySelector('[data-team-add]');
+
+   function sync() {
+    if (owner) picker.dataset.teamOwner = owner.value;
+    const isGroup = type.value === 'GROUP';
+    picker.hidden = !isGroup;
+    choice.disabled = !isGroup;
+    members.querySelectorAll('input[type=checkbox]').forEach(box => box.disabled = !isGroup);
+    const coworkers = [...members.querySelectorAll('input:checked')]
+      .filter(box => box.value !== picker.dataset.teamOwner);
+    add.disabled = !isGroup || (coworkers.length >= 19 && choice.value !== picker.dataset.teamOwner);
+   }
+
+   type.addEventListener('change', sync);
+   owner?.addEventListener('change', sync);
+   picker.addEventListener('change', sync);
+   sync();
+   add.addEventListener('click', () => {
+    if (!choice.value) return;
+    const existing = [...members.querySelectorAll('input')].find(box => box.value === choice.value);
+    if (existing) {
+     existing.checked = true;
+     existing.dispatchEvent(new Event('change', {bubbles: true}));
+     return;
+    }
+    if (members.querySelectorAll('input:checked').length >= 20) return;
+    const label = document.createElement('label');
+    const box = document.createElement('input');
+    box.type = 'checkbox';
+    box.name = 'participants';
+    box.value = choice.value;
+    box.checked = true;
+    label.append(box, document.createTextNode(choice.selectedOptions[0].textContent));
+    members.append(label);
+    box.dispatchEvent(new Event('change', {bubbles: true}));
+    box.focus();
+   });
+  });
+ }
+ window.FcmsChoices={init};
+ const ready=window.WorkspaceNavigation?.onReady || (callback=>document.addEventListener('DOMContentLoaded',callback,{once:true}));
+ ready(()=>init());
 })();

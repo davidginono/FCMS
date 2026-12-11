@@ -126,8 +126,6 @@
 
 .sales-line{min-width:0;border:0;border-bottom:1px solid #d5dbdb;padding:0 0 16px;margin:0 0 16px}.sales-line>legend{font-weight:700;padding:0;margin-bottom:16px}.sales-multiline{white-space:pre-wrap;overflow-wrap:anywhere}
 /* Dashboard widgets retain native scoped destinations and compact financial facts. */
-.dashboard-year-form{display:flex;align-items:center;flex-wrap:wrap;gap:8px;margin-bottom:20px}.dashboard-year-form label{font-weight:700}.dashboard-year-form select{max-width:100%;min-height:32px;border:1px solid #879596;background:#fff;padding:4px 28px 4px 8px}.dashboard-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,220px),1fr));gap:16px;margin-bottom:20px}.dashboard-grid--clients{grid-template-columns:repeat(auto-fit,minmax(min(100%,310px),1fr))}.dashboard-widget{min-width:0;background:#fff;border:1px solid #d5dbdb;overflow-wrap:anywhere}.dashboard-widget h2{margin:0;padding:12px 16px;background:#f8f9fa;border-bottom:1px solid #d5dbdb;font-size:16px;font-weight:700}.dashboard-widget-body{padding:16px}.dashboard-value{display:block;font-size:26px;font-weight:700;font-variant-numeric:tabular-nums;line-height:1.4}.dashboard-facts{display:grid;grid-template-columns:1fr;gap:12px;margin:16px 0 0}.dashboard-facts>div{display:grid;grid-template-columns:minmax(0,1fr) minmax(55px,auto);gap:12px;align-items:start}.dashboard-facts dt{color:#545b64}.dashboard-facts dd{margin:0;text-align:right;font-variant-numeric:tabular-nums}.dashboard-widget a{color:#0073bb}.dashboard-widget a:focus-visible,.dashboard-year-form :focus-visible{outline:2px solid #0073bb;outline-offset:2px}
-.dashboard-year-form .neo-select{width:clamp(120px,40vw,200px);flex:0 1 auto;min-width:0}
 
 /* Password visibility stays inside the existing labeled input. */
 .fcms-password-control{position:relative;min-width:0;}
@@ -138,13 +136,6 @@
 .fcms-password-toggle svg{width:20px;height:20px;}
 .fcms-password-toggle[hidden],.fcms-password-toggle svg[hidden]{display:none;}
 
-/* Business dashboard cards retain one responsive grid instead of nested client revenue columns. */
-.dashboard-grid--business{grid-template-columns:repeat(4,minmax(0,1fr));max-width:1600px}
-.dashboard-grid--business .dashboard-value{font-size:24px;overflow-wrap:anywhere}
-.dashboard-year-form>label{display:flex;flex-direction:column;gap:5px;min-width:0;max-width:100%}
-.dashboard-year-form{align-items:flex-end}
-@media(max-width:1100px){.dashboard-grid--business{grid-template-columns:repeat(2,minmax(0,1fr))}}
-@media(max-width:600px){.dashboard-grid--business{grid-template-columns:minmax(0,1fr)}.dashboard-year-form>label{flex:1 1 100%}}
 
 /* Shared form sections use in-flow headings; related forms share one bounded workspace. */
 .fcms-form-stack{display:flex;flex-direction:column;gap:24px;width:100%;max-width:960px;min-width:0}
@@ -161,3 +152,75 @@
 .fcms-field [aria-invalid=true],.neo-select-button[aria-invalid=true]{border-color:#d13212}
 
 .fcms-error{font-size:14px;font-weight:400}
+
+.fcms-field textarea.sales-description{min-height:44px}
+.client-profile-form{max-width:768px}
+.client-profile-fields{display:grid;grid-template-columns:minmax(0,1fr);gap:16px}
+.client-profile-fields>.fcms-field{margin-bottom:0}
+@media(min-width:768px){.client-profile-fields{grid-template-columns:repeat(2,minmax(0,1fr))}}
+
+[data-service-detail] [hidden] {display:none!important}
+[data-resource-table="service-reconciliation"]{margin-top:16px}
+
+.client-profile-form #typeIds[multiple]{min-height:8.5em}
+[data-service-editor] [hidden]{display:none!important}
+[data-service-field]{border:0;border-bottom:1px solid #d5dbdb}
+[data-service-field]>legend{padding:0;margin-bottom:16px;font-size:16px;font-weight:700}
+[data-field-actions]:has(button:not([hidden])){margin-top:16px}
+[data-service-field] .fcms-check-label{min-height:32px;font-weight:400}
+[data-service-field] .fcms-check-label:has(:disabled){color:#687078}
+
+.fcms-form.service-parameters{margin-top:16px;max-width:768px;scroll-margin-top:60px}
+.service-parameters:focus{outline:2px solid #0972d3;outline-offset:2px}
+.service-parameters .btn-launch:disabled{background:#fff;border-color:#d5dbdb;color:#687078;cursor:default}
+.service-parameters .fcms-alert{margin-bottom:16px}
+.service-parameters h2{overflow-wrap:anywhere}
+[data-resource-table="service-reports"] .erp-table-scroll{max-height:40vh}
+[data-resource-table="service-reports"] [aria-current=true]{font-weight:700;text-decoration:underline}
+[data-service-field] output{display:block;padding:6px 0}
+.service-statement.fs-workspace{min-width:0;max-width:100%}
+.service-statement .fs-paper-scroll{overflow-x:auto}
+.service-statement .fs-paper{width:max-content;min-width:100%;max-width:none}
+.service-statement .fs-table td:first-child{min-width:110px}
+.service-statement .fs-table td:nth-child(2){min-width:180px;max-width:300px;overflow-wrap:anywhere}
+.service-statement .fs-table .fs-column-groups th{padding-bottom:6px;white-space:normal;overflow-wrap:anywhere;max-width:360px}
+.service-statement .fs-table .fs-number{padding-right:16px}
+
+.fcms-login .app-auth-title { margin: 0 0 20px; line-height: 28px; }
+.fcms-login .fcms-form-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; justify-content: space-between; }
+.fcms-login .btn-launch { margin-inline-start: auto; }
+.fcms-login a { color: #0073bb; }
+.fcms-login a:is(:hover,:focus-visible) { text-decoration: underline; }
+.fcms-login-languages { display: flex; gap: 16px; margin-top: 20px; padding-top: 12px; border-top: 1px solid #d5dbdb; }
+.fcms-login-languages [aria-current="true"] { color: #16191f; font-weight: 700; }
+
+/* Overview uses the same header, surface and link hierarchy as full-page registers. */
+.fcms-overview { max-width: 96rem; margin-inline: auto; }
+.fcms-overview .app-page-header { margin-bottom: 1rem; }
+.fcms-overview .erp-resource-section { margin: 0; min-width: 0; }
+.fcms-overview .erp-resource-section > h2 { padding: 14px 20px; }
+.overview-period-facts { display: grid; grid-template-columns: minmax(0, 2fr) repeat(2, minmax(0, 1fr)); gap: 16px; margin: 0; }
+.overview-period-facts > div + div { border-inline-start: 1px solid #d5dbdb; padding-inline-start: 20px; }
+.overview-period-facts dt, .overview-item-meta { color: #545b64; font-size: 13px; line-height: 19px; }
+.overview-period-facts dd { margin: 3px 0 0; font-weight: 600; overflow-wrap: anywhere; }
+.overview-period p { margin: 0; }
+.overview-period p + a { display: inline-block; margin-top: 8px; }
+.overview-queues { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; align-items: start; margin-top: 16px; }
+.overview-items { list-style: none; margin: 0; padding: 0 20px; }
+.overview-items li { padding: 13px 0; }
+.overview-items li + li, .overview-pager { border-top: 1px solid #eaeded; }
+.overview-item-title, .overview-item-meta { display: flex; gap: 4px 14px; align-items: baseline; justify-content: space-between; flex-wrap: wrap; }
+.overview-item-title a { font-weight: 600; min-width: 0; overflow-wrap: anywhere; }
+.overview-item-meta { margin-top: 4px; }
+.overview-period time, .overview-item-meta time { font-variant-numeric: tabular-nums; }
+.overview-pager { display: flex; gap: 8px 16px; flex-wrap: wrap; justify-content: flex-end; padding: 10px 20px; }
+.overview-pager a, .overview-period a { color: #0073bb; }
+.overview-empty { color: #414d5c; }
+@media (max-width: 960px) {
+    .overview-queues { grid-template-columns: minmax(0, 1fr); }
+}
+@media (max-width: 600px) {
+    .overview-period-facts { grid-template-columns: minmax(0, 1fr); gap: 12px; }
+    .overview-period-facts > div + div { border: 0; padding: 0; }
+    .fcms-overview .erp-resource-section > h2, .overview-items { padding-inline: 16px; }
+}

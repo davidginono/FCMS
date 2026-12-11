@@ -15,7 +15,7 @@ else:raise AssertionError('Fixture readiness timeout')
 with sync_playwright() as p:
  browser=p.chromium.launch(executable_path='/usr/bin/chromium',headless=True,args=['--no-sandbox'])
  def login(user,lang='en'):
-  page=browser.new_page(viewport={'width':1440,'height':1000});page.on('pageerror',lambda e:errors.append(str(e)));page.goto(base+'/login?lang='+lang);page.locator('[name=email]').fill(user+'@test.invalid');page.locator('[name=password]').fill(os.environ['FCMS_PARITY_PASSWORD']);page.locator('button[type=submit]').click();page.wait_for_url('**/dashboard');return page
+  page=browser.new_page(viewport={'width':1440,'height':1000});page.on('pageerror',lambda e:errors.append(str(e)));page.goto(base+'/login?lang='+lang);page.locator('[name=email]').fill(user+'@test.invalid');page.locator('[name=password]').fill(os.environ['FCMS_PARITY_PASSWORD']);page.locator('button[type=submit]').click();page.wait_for_url(lambda url: url.split('?')[0].endswith(('/overview', '/admin/users')));return page
  def widths(page,flow,lang):
   for width in [320,375,768,1024,1440,1920]:
    page.set_viewport_size({'width':width,'height':1000});page.wait_for_timeout(100);assert page.evaluate('document.documentElement.scrollWidth')<=width

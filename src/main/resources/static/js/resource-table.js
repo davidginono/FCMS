@@ -16,7 +16,7 @@
     function removeRepeatedPageTitle(region, titlebar) {
         const separateContext = '[data-dashboard-widget],[data-dashboard-board],form,dialog,[role="dialog"]';
         if (region.closest(separateContext)) return;
-        const heading = titlebar.querySelector('h2,h3'); if (!heading) return;
+        const heading = titlebar.querySelector('h1,h2,h3'); if (!heading) return;
         const titleText = element => {
             const copy = element.cloneNode(true);
             copy.querySelectorAll('.app-table-count,[aria-hidden="true"]').forEach(child => child.remove());
@@ -174,7 +174,20 @@
             if(trigger.disabled)close(false);
             else if(!menu.hidden && menu.contains(document.activeElement) && !choices.includes(document.activeElement))choices[0].focus();
         };
-        const open = last => {if(trigger.disabled)return;menu.hidden=false;trigger.setAttribute('aria-expanded','true');(last?items().at(-1):items()[0])?.focus();};
+        const position = () => {
+            if (menu.hidden) return;
+            const edge = group.getBoundingClientRect().right;
+            const right = Math.min(document.documentElement.clientWidth - 8, Math.max(edge, menu.offsetWidth + 8));
+            menu.style.right = (edge - right) + 'px';
+        };
+        const open = last => {
+            if (trigger.disabled) return;
+            menu.hidden = false;
+            trigger.setAttribute('aria-expanded','true');
+            position();
+            (last ? items().at(-1) : items()[0])?.focus();
+        };
+        window.addEventListener('resize',position,{signal});
         trigger.addEventListener('click',()=>menu.hidden?open(false):close(false));
         trigger.addEventListener('keydown',event=>{if(['ArrowDown','ArrowUp'].includes(event.key)){event.preventDefault();open(event.key==='ArrowUp');}});
         menu.addEventListener('keydown',event=>{
@@ -199,6 +212,40 @@
         lifetimes.get(region).observers.push(observer);
         region.addEventListener('resource-table:reset',()=>{close(false);sync();}); sync();
         return {menu,trigger,sync,close};
+    }
+    function mountRegisterRefresh(region, control, strings, signal) {
+        const group = node('span', 'register-refresh');
+        const caption = node('span', 'register-updated');
+        const time = node('time');
+        caption.append(node('span', '', strings.lastUpdated), time);
+        control.before(group);
+        group.append(caption, control);
+        const locale = document.documentElement.lang || undefined;
+        const relative = new Intl.RelativeTimeFormat(locale, {numeric:'always'});
+        const absolute = new Intl.DateTimeFormat(locale, {dateStyle:'medium', timeStyle:'medium'});
+        let stamp, timer;
+        function render() {
+            clearTimeout(timer);
+            if (!time.isConnected || signal.aborted) return;
+            const elapsed = Math.max(0, Date.now() - stamp);
+            const minutes = Math.floor(elapsed / 60000);
+            if (minutes < 1) time.textContent = strings.justUpdated;
+            else if (minutes < 60) time.textContent = relative.format(-minutes, 'minute');
+            else if (minutes < 1440) time.textContent = relative.format(-Math.floor(minutes / 60), 'hour');
+            else time.textContent = relative.format(-Math.floor(minutes / 1440), 'day');
+            timer = setTimeout(render, 60000 - elapsed % 60000);
+        }
+        function updated() {
+            stamp = Date.now();
+            time.dateTime = new Date(stamp).toISOString();
+            time.title = absolute.format(stamp);
+            render();
+        }
+        updated();
+        region.addEventListener('resource-table:updated', event => {
+            if (event.target === region) updated();
+        }, {signal});
+        signal.addEventListener('abort', () => clearTimeout(timer));
     }
     function init(region) {
         if (region.dataset.resourceTableReady) return;
@@ -232,11 +279,11 @@
             titlebar.append(heading || node('h2', '', table.caption?.textContent || title || l.records)); region.prepend(titlebar);
         }
         const duplicateHeading = region.querySelector(':scope > h2, :scope > h3');
-        if (duplicateHeading && duplicateHeading.textContent.trim() === titlebar.querySelector('h2,h3')?.textContent.trim()) duplicateHeading.remove();
+        if (duplicateHeading && duplicateHeading.textContent.trim() === titlebar.querySelector('h1,h2,h3')?.textContent.trim()) duplicateHeading.remove();
         removeRepeatedPageTitle(region, titlebar);
-        const syncCount = source => syncRowCount(titlebar.querySelector('h2,h3'),table,l,source);
+        const syncCount = source => syncRowCount(titlebar.querySelector('h1,h2,h3'),table,l,source);
         scroller.tabIndex = 0; scroller.setAttribute('role', 'region');
-        scroller.setAttribute('aria-label', titlebar.querySelector('h2,h3')?.textContent.trim() || l.records);
+        scroller.setAttribute('aria-label', titlebar.querySelector('h1,h2,h3')?.textContent.trim() || l.records);
         let actions = titlebar.querySelector('.accounting-actions, .app-table-toolbar');
         if (!actions) { actions = node('div', 'app-table-toolbar'); titlebar.append(actions); }
         actions.classList.add('resource-table-actions');
@@ -252,7 +299,19 @@
         else if (region.dataset.awsNoRefresh !== 'true') {
             refresh = iconButton('refresh', l.refresh); actions.prepend(refresh);
         }
-        if (refresh) refresh.dataset.resourceRefresh = 'true';
+        const standalone = region.classList.contains('register-full-page');
+        if (refresh) {
+            refresh.dataset.resourceRefresh = 'true';
+            if (standalone) mountRegisterRefresh(region, refresh, l, signal);
+        }
+        if (standalone) {
+            const syncScroll = () => {
+                scroller.classList.toggle('table-scrolled-down', scroller.scrollTop > 0);
+                scroller.classList.toggle('table-scrolled-right', scroller.scrollLeft > 0);
+            };
+            scroller.addEventListener('scroll', syncScroll, {passive:true, signal});
+            syncScroll();
+        }
         const tools = node('div', 'resource-table-tools'), showTools = region.dataset.tableTools !== 'none';
         if (showTools) titlebar.after(tools);
         let filters = region.querySelector(':scope > form:not([method="post"]), :scope > .aws-filter-toolbar') || [...document.querySelectorAll('[data-table-filter-for]')].find(candidate => candidate.dataset.tableFilterFor === region.dataset.resourceTable);
@@ -345,13 +404,19 @@
         const rowInputs = () => selectable ? [...table.querySelectorAll('tbody input[type="checkbox"]')].filter(input => input.closest('td')?.cellIndex === 0 && !input.closest('tr').hidden && !input.disabled) : [];
         let selectable = region.dataset.tableSelection === 'single';
         const actionHeaders = [...head.querySelectorAll('[data-table-actions-header]')];
+        // Keep page commands available while selection adds or removes record commands.
+        const pageActions = [...actions.children].filter(control =>
+            control !== refresh && control.matches('[data-table-command], .app-btn.btn-neutral'));
+        const groupActions = pageActions.length > 1 ||
+            pageActions.some(control => control.hasAttribute('data-table-command'));
         if (actionHeaders.length) {
             selectable = true;
             const actionIndexes = actionHeaders.map(header => header.cellIndex), columnCount = head.cells.length;
             actionHeaders.forEach(header => header.remove()); head.prepend(node('th'));
             const commands = node('div', 'resource-table-record-actions'); actions.prepend(commands);
             const records = new Map(), commandLabels = new Set();
-            const secondary = actionMenu(commands,[],region.dataset.resourceTable+'-record',region,l);
+            const rowActions = node('div','resource-table-row-actions');
+            const secondary = actionMenu(commands,[...pageActions,rowActions],region.dataset.resourceTable+'-record',region,l);
             const context = node('div','resource-table-command-context'); context.hidden = true; region.append(context);
             let active, placements = [];
             const announcement = node('span', 'sr-only'); announcement.setAttribute('role', 'status'); region.append(announcement);
@@ -359,12 +424,12 @@
                 placements.forEach(({control,parent,next}) => parent.insertBefore(control,next?.parentNode === parent ? next : null)); placements=[];
                 if (active) { active.content.append(...context.childNodes); active = null; }
                 records.forEach(record => { record.input.checked = false; record.row.classList.remove('resource-table-selected'); });
-                secondary.menu.replaceChildren();
-                (commandLabels.size ? [...commandLabels] : [l.view]).forEach(label => {
+                rowActions.replaceChildren();
+                (commandLabels.size || pageActions.length ? [...commandLabels] : [l.view]).forEach(label => {
                     const button = node('button','app-btn btn-neutral',label); button.type='button'; button.disabled=true;
-                    button.setAttribute('role','menuitem'); secondary.menu.append(button);
+                    button.setAttribute('role','menuitem'); rowActions.append(button);
                 });
-                secondary.trigger.hidden = !secondary.menu.children.length; secondary.close(false); secondary.sync(); context.hidden=true; announcement.textContent = '';
+                secondary.close(false); secondary.sync(); context.hidden=true; announcement.textContent = '';
             };
             const adaptRows = () => {
                 [...table.tBodies].flatMap(body => [...body.rows]).forEach(row => {
@@ -381,7 +446,7 @@
                     input.addEventListener('change', () => {
                         const selected=input.checked; resetCommands();
                         if (selected) {
-                            secondary.menu.replaceChildren();
+                            rowActions.replaceChildren();
                             active=record; input.checked=true; row.classList.add('resource-table-selected'); context.append(content);
                             const controls=[...context.querySelectorAll('a.app-btn,button')];
                             controls.forEach(control => {
@@ -389,9 +454,9 @@
                                 if (placements.some(item=>item.control===moved)) return;
                                 placements.push({control:moved,parent:moved.parentNode,next:moved.nextSibling});
                                 control.classList.add('app-btn');
-                                control.setAttribute('role','menuitem'); secondary.menu.append(moved);
+                                control.setAttribute('role','menuitem'); rowActions.append(moved);
                             });
-                            secondary.trigger.hidden=!secondary.menu.children.length; secondary.sync();
+                            secondary.sync();
                             context.hidden=!context.textContent.trim() || context.textContent.trim()==='-'; announcement.textContent=input.getAttribute('aria-label');
                         }
                     });
@@ -402,6 +467,8 @@
             adaptRows(); resetCommands(); region.addEventListener('resource-table:reset',resetCommands);
             const adapterObserver = new MutationObserver(() => {if(region.isConnected){adaptRows();if(!active)resetCommands();}});
             adapterObserver.observe(table,{childList:true,subtree:true}); lifetime.observers.push(adapterObserver);
+        } else if (groupActions) {
+            actionMenu(actions,pageActions,region.dataset.resourceTable,region,l);
         }
 
         let selectHeader;
@@ -452,7 +519,10 @@
                 link.href=url.href;
             }
             // Explicit server sort values; never infer ordering from translated labels.
-            if (header.dataset.tableSortAsc || header.dataset.tableSortDesc) {
+            const sortKey = header.dataset.tableSortKey;
+            const keyedSort = sortKey && (!link || link.hasAttribute('data-generated-sort')) &&
+                filters instanceof HTMLFormElement && filters.elements.namedItem('direction');
+            if (keyedSort || header.dataset.tableSortAsc || header.dataset.tableSortDesc) {
                 const sortName = filters?.dataset.tableSortParam || 'sort';
                 const sort = filters instanceof HTMLFormElement ? filters.elements.namedItem(sortName) : null;
                 if (sort && filters instanceof HTMLFormElement) {
@@ -466,7 +536,7 @@
                     url.searchParams.set(sortName, direction ? header.dataset.tableSortKey : ascending ? desc || asc : asc || desc);
                     if (direction) url.searchParams.set('direction', ascending ? 'desc' : 'asc');
                     url.searchParams.set(pageParam,'0');
-                    if (!link) {link = node('a');link.dataset.tableSort = '';link.append(...header.childNodes);header.append(link);}
+                    if (!link) {link = node('a');link.dataset.tableSort = '';link.dataset.generatedSort = '';link.append(...header.childNodes);header.append(link);}
                     link.href = url.href;
                 }
             }
@@ -494,6 +564,8 @@
         const updateTable = async (target, changeHistory = true) => {
             const url = new URL(target || queryUrl, location.href);
             if (url.origin !== location.origin) return;
+            const panel = region.closest('[data-detail-panel][role="tabpanel"]');
+            if (panel && url.pathname === location.pathname && !url.hash) url.hash = panel.id;
             // Statement metadata, matching totals and rows must advance together.
             if (statementMode) {
                 clearSelection();
@@ -524,7 +596,11 @@
                 let freshHeaders = [...(freshTable?.tHead?.rows[0]?.cells || [])];
                 if (actionHeaders.length) freshHeaders = [null,...freshHeaders.filter(item=>!item.hasAttribute('data-table-actions-header'))];
                 if (!freshTable?.tBodies[0] || freshHeaders.length !== headers.length) throw new Error('table');
-                if (response.redirected) url.href = responseUrl.href;
+                if (response.redirected) {
+                    const panelHash = panel && url.pathname === responseUrl.pathname ? url.hash : '';
+                    url.href = responseUrl.href;
+                    if (!url.hash) url.hash = panelHash;
+                }
                 window.AppLoading?.end(region);
                 [...table.tBodies].forEach((body,index)=>body.replaceChildren(...[...(freshTable.tBodies[index]?.childNodes || [])].map(child=>document.importNode(child,true))));
                 noMatches = undefined;
@@ -555,7 +631,7 @@
                         if(source)label.textContent=source.textContent;
                     });
                     window.refreshEnhancedSelects?.(filters);
-                    const heading=titlebar.querySelector('h2,h3'), sourceHeading=fresh.querySelector('.app-table-titlebar h2,.app-table-titlebar h3');
+                    const heading=titlebar.querySelector('h1,h2,h3'), sourceHeading=fresh.querySelector('.app-table-titlebar :is(h1,h2,h3)');
                     if (heading && sourceHeading) {heading.replaceChildren(...[...sourceHeading.childNodes].map(child=>document.importNode(child,true)));scroller.setAttribute('aria-label',heading.textContent.trim());}
                     const states=[...page.querySelectorAll('[data-table-query-state-for]')].filter(item=>item.dataset.tableQueryStateFor===region.dataset.resourceTable);
                     document.querySelectorAll('[data-table-query-state-for]').forEach(state=>{
@@ -633,14 +709,13 @@
         },{capture:true,signal});
         if(filters?.tagName==='FORM')filters.addEventListener('submit',event=>{
             if(event.defaultPrevented || filters.method==='post')return;
+            // Report-type switches can change columns and resource identity; the workspace owns them.
+            if(filters.dataset.tableFilterNavigation==='workspace')return;
             event.preventDefault();event.stopImmediatePropagation();
             const url=retainOrder(new URL(filters.action || queryUrl,location.href));
             new FormData(filters).forEach((value,name)=>{if(typeof value==='string')url.searchParams.set(name,value);});
             url.searchParams.set(pageParam,'0');void updateTable(url);
         },{capture:true,signal});
-        // Original forms and listeners remain attached when commands move into the menu.
-        const menuCommands = [...actions.querySelectorAll(':scope > [data-table-command]')];
-        if (menuCommands.length) actionMenu(actions,menuCommands,region.dataset.resourceTable,region,l);
         // This fallback searches only the bounded rows on this page; server filters remain authoritative.
         const searchVisibility = new WeakMap();
         let noMatches;
@@ -694,10 +769,12 @@
                 if(!cell.hidden){left+=cell.getBoundingClientRect().width;count++;}
                 return {sticky,left:offset};
             });
+            const pinnedEdge = standalone ? offsets.findLastIndex(offset => offset.sticky) : -1;
             [...table.rows].forEach(row => {
                 [...row.cells].forEach((cell,index) => {
                     const {sticky,left}=row.cells.length===headers.length && cell.colSpan===1 ? offsets[index] : {sticky:false,left:0};
                     cell.classList.toggle('resource-table-sticky', sticky);
+                    if (standalone) cell.classList.toggle('resource-table-pin-edge', sticky && index === pinnedEdge);
                     cell.style.setProperty('--sticky-left', left + 'px');
                 });
             });
@@ -750,8 +827,9 @@
             if (!statementMode) {
                 const wrap = check(display, l.wrap, settings.wrap), striped = check(display, l.striped, settings.striped), compact = check(display, l.compact, settings.compact);
                 const sticky = radioGroup(l.sticky, [[0,l.none],[1,l.firstColumn],[2,l.firstTwoColumns]], settings.sticky, 'sticky');
-                const columns = node('fieldset', 'resource-table-column-options'); columns.append(node('legend', '', l.columns)); body.append(columns);
                 const locked = lockedColumns();
+                const columns = locked.size < headers.length ? node('fieldset', 'resource-table-column-options') : null;
+                if (columns) { columns.append(node('legend', '', l.columns)); body.append(columns); }
                 const choices = [], order = [...settings.order];
                 let dragged;
                 const reorder = (source, target) => {
@@ -790,7 +868,7 @@
                         choices[index].setAttribute('role','switch');
                     });
                 };
-                renderColumns();
+                if (columns) renderColumns();
                 collectSettings = () => ({compact:compact.checked, wrap:wrap.checked, striped:striped.checked, sticky:Number(sticky.find(input => input.checked).value), order, hidden:choices.flatMap((choice,index) => choice && !choice.checked ? [index] : [])});
             }
             const footer = node('div', 'app-modal-actions resource-table-dialog-actions'); const cancel = node('button', 'app-btn btn-neutral', l.cancel); cancel.type = 'button'; const confirm = node('button', 'app-btn btn-neutral', l.confirm); confirm.type = 'submit'; footer.append(cancel, confirm); form.append(footer); dialog.append(form);

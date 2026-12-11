@@ -33,10 +33,10 @@ with sync_playwright() as p:
     page.locator('[name=email]').fill(os.environ['FCMS_UI_EMAIL'])
     page.locator('[name=password]').fill(os.environ['FCMS_UI_PASSWORD'])
     page.locator('button[type=submit]').click()
-    page.wait_for_url('**/dashboard')
+    page.wait_for_url(lambda url: url.split('?')[0].endswith(('/overview', '/admin/users')))
     # Every selected workspace at desktop, then every changed register at all required widths.
     for lang in ['en', 'sw']:
-        for route in registers + ['/account', '/account/password', '/dashboard', '/reports',
+        for route in registers + ['/account', '/account/password', '/overview', '/reports',
                                    '/sales/prospects', '/sales/invoices', '/tasks/new', '/leaves/new',
                                    '/staff-reports/new', '/finance/expenses/new', '/clients/amcos/new']:
             response = page.goto(args.base_url + route + '?lang=' + lang)

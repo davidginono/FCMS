@@ -1,0 +1,10 @@
+<ui:detailSection label="detail.summary">
+<dl class="detail-facts">
+    <div><dt><spring:message code="client.profile.number"/></dt><dd><ui:detailValue value="${profile.number()}" copy="true"/></dd></div>
+    <div><dt><spring:message code="client.region"/></dt><dd><ui:detailValue value="${detailClient.region()}"/></dd></div>
+    <c:if test="${detailHasYear}"><div><dt><spring:message code="report.year"/></dt><dd><ui:detailValue value="${detailClient.financialYear()}"/></dd></div></c:if>
+    <div><dt><spring:message code="client.paymentStatus"/></dt><dd><ui:detailStatus state="${detailClient.paymentStatus()}"/></dd></div>
+    <c:if test="${detailHasOperational}"><div><dt><spring:message code="client.operationalStatus"/></dt><dd><ui:detailStatus state="${detailClient.operationalStatus()}"/></dd></div></c:if>
+    <c:if test="${detailIsSaccos}"><div><dt><spring:message code="client.invoiceStatus"/></dt><dd><ui:detailStatus state="${saccos.invoiceStatus()}"/></dd></div></c:if>
+</dl>
+</ui:detailSection>

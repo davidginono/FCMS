@@ -24,23 +24,27 @@ public class JournalService {
     private final AccessService access;
     private final AuditService audit;
     private final SourceBindingService bindings;
+    private final PettyCashService pettyCash;
+    private final EquityReportingService equity;
 
     public JournalService(
             JdbcTemplate db,
             AccessService access,
             AuditService audit,
-            SourceBindingService bindings) {
+            SourceBindingService bindings, PettyCashService pettyCash, EquityReportingService equity) {
         this.db = db;
         this.access = access;
         this.audit = audit;
         this.bindings = bindings;
+        this.pettyCash = pettyCash;
+        this.equity = equity;
     }
 
     private static final String SELECT =
             "select j.*,exists(select 1 from gl_source_links sl where sl.journal_id=j.id)"
                 + " source_linked,m.first_name||' '||m.last_name maker,coalesce(c.first_name||'"
                 + " '||c.last_name,'') checker,(select r.id from gl_journals r where"
-                + " r.reverses_id=j.id and r.state<>'CANCELLED') reversed_by,(select"
+                + " r.reverses_id=j.id and r.state not in ('REJECTED','CANCELLED')) reversed_by,(select"
                 + " coalesce(sum(l.debit),0) from gl_lines l where l.journal_id=j.id) total from"
                 + " gl_journals j join iam_staff_directory m on m.id=j.maker_id left join"
                 + " iam_staff_directory c on c.id=j.checker_id";
@@ -250,6 +254,7 @@ public class JournalService {
     @Transactional
     public void transition(long id, long version, String action, String reason) {
         var actor = access.current();
+        requireMutableSource(id);
         lock(id);
         var j = find(id);
         period(j.date());
@@ -284,6 +289,7 @@ public class JournalService {
             default -> throw new IllegalArgumentException("error.invalid");
         }
         if (Set.of("POSTED", "REJECTED").contains(state)) bindings.verifyReview(id, actor.id());
+        if (state.equals("POSTED")) pettyCash.checkPosting(id);
         if (db.update(
                         "update gl_journals set"
                             + " state=?,checker_id=?,review_comment=?,posted_at=case when"
@@ -296,12 +302,14 @@ public class JournalService {
                         id,
                         version)
                 != 1) throw new OptimisticLockingFailureException("stale");
+        if(state.equals("POSTED"))equity.posted(id);
         audit.record(actor.id(), "accounting.journal." + action, "gl_journals", id, state);
     }
 
     @Transactional
     public long reverse(long id, UUID request, LocalDate date, String reason) {
         var actor = access.require("accounting.reverse");
+        requireMutableSource(id);
         AccountingService.requireReason(reason);
         if (request == null
                 || date == null
@@ -353,6 +361,7 @@ public class JournalService {
             LocalDate date,
             String reason,
             String evidence) {
+        requireMutableSource(original.id());
         if (!original.state().equals("POSTED")
                 || Set.of("OPENING", "REVERSAL").contains(original.kind())
                 || original.makerId() == actor
@@ -397,6 +406,19 @@ public class JournalService {
     private void lock(long id) {
         if (db.queryForList("select id from gl_journals where id=? for update", Long.class, id)
                 .isEmpty()) throw new IllegalArgumentException("error.missing");
+    }
+
+    private void requireMutableSource(long id) {
+        if (retiredSource(id)) throw new IllegalArgumentException("gl.source.retired");
+    }
+
+    /** Retained compound-source journals cannot be changed independently after retirement. */
+    @Transactional(readOnly = true)
+    public boolean retiredSource(long id) {
+        access.require("accounting.read");
+        return Boolean.TRUE.equals(db.queryForObject(
+                "select exists(select 1 from gl_retired_source_journals where journal_id=?)",
+                Boolean.class, id));
     }
 
     private long period(LocalDate date) {

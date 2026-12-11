@@ -4,7 +4,7 @@ spring:
   datasource:
     url: ${FCMS_DB_URL:jdbc:postgresql://localhost:5432/fcms}
     username: ${FCMS_DB_USERNAME:postgres}
-    password: ${FCMS_DB_PASSWORD}
+    password: ${FCMS_DB_PASSWORD:qwerty1!}
   flyway:
     enabled: true
     locations: classpath:db/migration
@@ -58,6 +58,10 @@ logging:
   level:
     org.hibernate.SQL: warn
 fcms:
+  petty-cash:
+    # Pin an existing cash posting account. Without a code, only the unique leaf named
+    # "Petty cash" is eligible; groups and ambiguous names are unavailable.
+    account-code: ${FCMS_PETTY_CASH_ACCOUNT_CODE:}
   backup:
     pg-dump: ${FCMS_BACKUP_PG_DUMP:pg_dump}
     interval: ${FCMS_BACKUP_INTERVAL:10000}

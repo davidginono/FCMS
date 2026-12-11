@@ -1,5 +1,6 @@
 package com.foresight.fcms.modules;
 
+import com.foresight.fcms.finance.ledger.model.LedgerKind;
 import org.flywaydb.core.Flyway;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
@@ -33,7 +34,7 @@ class RetiredWorkspaceMigrationPostgresTests {
         db.update("insert into gl_books(id,opening_date,policy_reference,opening_mode,state,maker_id) values(true,'2026-01-01','Retained history','ZERO','PENDING',?)", user);
         db.update("insert into gl_periods(name,starts_on,ends_on,created_by) values('Retained year','2026-01-01','2026-12-31',?)", user);
         Map<String,String> before = snapshot(db, schema);
-        Flyway.configure().dataSource(source).schemas(schema).defaultSchema(schema).load().migrate();
+        Flyway.configure().dataSource(source).schemas(schema).defaultSchema(schema).target("34").load().migrate();
         assertEquals(before, snapshot(db, schema));
         for (String table : new String[]{"claims", "role_claims", "user_claims", "user_claim_denials"}) {
             String column = table.equals("claims") ? "name" : "claim";
@@ -46,6 +47,45 @@ class RetiredWorkspaceMigrationPostgresTests {
                     + (table.equals("claims") ? "name" : "claim") + "='accounting.period.close'", Integer.class));
         }
         assertEquals(34, db.queryForObject("select max(version::int) from flyway_schema_history where success", Integer.class));
+    }
+
+    @Test
+    void financeWriteUpgradeRetiresOnlyThatClaimAndPreservesHistoricalMovements() {
+        String schema = "finance_write_" + UUID.randomUUID().toString().replace("-", "");
+        var source = new DriverManagerDataSource(System.getenv("FCMS_TEST_DB_URL") + "?currentSchema=" + schema,
+                System.getenv("FCMS_DB_USERNAME"), System.getenv("FCMS_DB_PASSWORD"));
+        var db = new JdbcTemplate(source);
+        Flyway.configure().dataSource(source).schemas(schema).defaultSchema(schema).target("54").load().migrate();
+        long user = db.queryForObject("select id from users where email='admin@fcms.local'", Long.class);
+        long role = db.queryForObject("select role_id from users where id=?", Long.class, user);
+        db.update("insert into role_claims values (?,'finance.write') on conflict do nothing", role);
+        db.update("insert into user_claims values (?,'finance.write'),(?,'finance.read') on conflict do nothing", user, user);
+        db.update("insert into user_claim_denials values (?,'finance.write'),(?,'finance.reverse') on conflict do nothing", user, user);
+        AccountingHistoryFixtures.ledgerEntry(db, "CLOUD",
+                new AccountingHistoryFixtures.LedgerMovement("12.34", "Historical deposit", "CLOUD"), "admin@fcms.local");
+        db.update("""
+                insert into audit_events(actor_id,action,resource,resource_id,detail,correlation_id)
+                values (?,'finance.post','ledger_entries',1,'Historical deposit','retired-finance-write-test')
+                """, user);
+        var before = snapshot(db, schema);
+
+        Flyway.configure().dataSource(source).schemas(schema).defaultSchema(schema).target("55").load().migrate();
+
+        assertEquals(before, snapshot(db, schema));
+        assertEquals(0, db.queryForObject("""
+                select (select count(*) from claims where name='finance.write')
+                    + (select count(*) from role_claims where claim='finance.write')
+                    + (select count(*) from user_claims where claim='finance.write')
+                    + (select count(*) from user_claim_denials where claim='finance.write')
+                """, Integer.class));
+        assertEquals(1, db.queryForObject("""
+                select count(*) from user_claims where user_id=? and claim='finance.read'
+                """, Integer.class, user));
+        assertEquals(1, db.queryForObject("""
+                select count(*) from user_claim_denials where user_id=? and claim='finance.reverse'
+                """, Integer.class, user));
+        assertEquals(1, db.queryForObject("select count(*) from claims where name='accounting.write'", Integer.class));
+        assertEquals(55, db.queryForObject("select max(version::int) from flyway_schema_history where success", Integer.class));
     }
 
     private Map<String,String> snapshot(JdbcTemplate db, String schema) {

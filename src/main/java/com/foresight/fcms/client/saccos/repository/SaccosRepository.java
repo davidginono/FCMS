@@ -19,8 +19,7 @@ public interface SaccosRepository extends JpaRepository<Saccos, Long> {
             value =
                     """
                     select s from Saccos s
-                    where s.visible = true
-                      and (:financialYearId is null or s.financialYear.id = :financialYearId)
+                    where (:financialYearId is null or s.financialYear.id = :financialYearId)
                       and (:paymentStatusId is null or s.status.id = :paymentStatusId)
                       and (
                           :searchTerm is null
@@ -33,8 +32,7 @@ public interface SaccosRepository extends JpaRepository<Saccos, Long> {
             countQuery =
                     """
                     select count(s) from Saccos s
-                    where s.visible = true
-                      and (:financialYearId is null or s.financialYear.id = :financialYearId)
+                    where (:financialYearId is null or s.financialYear.id = :financialYearId)
                       and (:paymentStatusId is null or s.status.id = :paymentStatusId)
                       and (
                           :searchTerm is null
@@ -54,8 +52,7 @@ public interface SaccosRepository extends JpaRepository<Saccos, Long> {
     @Query(
             """
             select s from Saccos s
-            where s.visible = true
-              and (:financialYearId is null or s.financialYear.id = :financialYearId)
+            where (:financialYearId is null or s.financialYear.id = :financialYearId)
               and (:paymentStatusId is null or s.status.id = :paymentStatusId)
               and (
                   :searchTerm is null
@@ -72,5 +69,6 @@ public interface SaccosRepository extends JpaRepository<Saccos, Long> {
             Pageable pageable);
 
     @EntityGraph(attributePaths = {"status", "financialYear"})
-    Optional<Saccos> findByIdAndVisibleTrue(Long id);
+    @Override
+    Optional<Saccos> findById(Long id);
 }

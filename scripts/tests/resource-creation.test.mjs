@@ -23,6 +23,29 @@ function harness(t, post) {
  const submit=()=>form.dispatchEvent(new w.SubmitEvent('submit',{bubbles:true,cancelable:true,submitter:button}));
  return {w,d,form,button,submit,requests,presented};
 }
+test('report filters leave GET submission available to workspace navigation', t => {
+    const dom = new JSDOM(`
+        <form method="get" class="fcms-form"><input name="group" value="CLIENT"><button type="submit">Apply</button></form>
+        <div id="fcms-discard-modal" hidden><div role="dialog"></div></div>`,
+        {url:'http://fcms.test/reports/services', runScripts:'outside-only'});
+    t.after(() => dom.window.close());
+    const {window} = dom;
+    window.eval(owner);
+    const form = window.document.querySelector('form');
+    const button = form.querySelector('button');
+    const submit = new window.SubmitEvent('submit', {bubbles:true, cancelable:true, submitter:button});
+    assert.equal(form.dispatchEvent(submit), true);
+    assert.equal(button.disabled, false);
+    assert.equal(form.getAttribute('aria-busy'), null);
+});
+test('form editing commands keep their server-rendered round trip', t => {
+    const h = harness(t, () => assert.fail('Editing commands use native submission'));
+    h.button.setAttribute('data-native-form-command', '');
+    assert.equal(h.w.ResourceCreation.handles(h.form, h.button), false);
+    assert.equal(h.submit(), true);
+    assert.equal(h.requests.length, 0);
+    assert.equal(h.form.querySelector('[data-fcms-submitter]').value, 'save');
+});
 test('success presents the followed list response once, with the native command, CSRF and request key',async t=>{
  const response=html('<body class="fcms-shell"><main><div data-resource-notice data-message-type="success">Created</div></main></body>',{redirected:true,url:'http://fcms.test/resources?_notice=one'});
  const h=harness(t,async()=>response);h.submit();h.submit();await settle(()=>h.presented.length===1);

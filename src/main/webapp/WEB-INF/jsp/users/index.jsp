@@ -3,11 +3,11 @@
 
 <c:set var="baseUrl" value="/admin/users"/>
 <c:set var="resourceKey" value="users"/>
-<section class="erp-table-wrap" data-resource-table="users" data-table-selection="single" data-table-wrap data-table-page-size="${query.size}" data-table-page-size-options="10 25 50 100">
+<section class="register-full-page erp-table-wrap" data-resource-table="users" data-table-selection="single" data-table-wrap data-table-page-size="${query.size}" data-table-page-size-options="10 25 50 100">
 <div class="app-table-titlebar">
-<h2>
+<h1>
 <spring:message code="nav.users" />
-</h2>
+</h1>
 <c:if test="${permissions.contains('iam.user.manage')}">
 <a class="app-btn btn-launch" href="<c:url value='/admin/users/new'/>">
 <spring:message code="common.create" />

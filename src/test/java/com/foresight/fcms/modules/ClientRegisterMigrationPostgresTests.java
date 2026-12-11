@@ -48,6 +48,7 @@ class ClientRegisterMigrationPostgresTests {
                 .dataSource(source)
                 .schemas(schema)
                 .defaultSchema(schema)
+                .target("36")
                 .load()
                 .migrate();
         assertEquals(before, snapshot(db, schema));

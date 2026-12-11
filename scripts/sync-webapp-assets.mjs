@@ -2,6 +2,8 @@ import { copyFileSync, mkdirSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 
 const files = [
+  ["src/main/resources/static/js/service-fields.js", "src/main/webapp/js/service-fields.js"],
+  ["src/main/resources/static/js/service-detail.js", "src/main/webapp/js/service-detail.js"],
   ["src/main/resources/static/css/accounting-entry.css", "src/main/webapp/css/accounting-entry.css"],
   ["src/main/resources/static/js/accounting-entry.js", "src/main/webapp/js/accounting-entry.js"],
   ["src/main/resources/static/css/notifications.css", "src/main/webapp/css/notifications.css"],
@@ -38,6 +40,8 @@ const files = [
   ["src/main/resources/static/js/select-enhancer.js", "src/main/webapp/js/select-enhancer.js"],
   ["src/main/resources/static/css/select-enhancer.css", "src/main/webapp/css/select-enhancer.css"],
   ["src/main/resources/static/js/resource-split-view.js", "src/main/webapp/js/resource-split-view.js"],
+  ["src/main/resources/static/css/resource-details.css", "src/main/webapp/css/resource-details.css"],
+  ["src/main/resources/static/js/resource-details.js", "src/main/webapp/js/resource-details.js"],
   ["src/main/resources/static/js/vendor/cloudscape-icons.LICENSE", "src/main/webapp/js/vendor/cloudscape-icons.LICENSE"],
   ["src/main/resources/static/js/vendor/cloudscape-icons.NOTICE", "src/main/webapp/js/vendor/cloudscape-icons.NOTICE"],
   ["src/main/resources/static/css/app.css", "src/main/webapp/css/app.css"],

@@ -172,7 +172,7 @@ class ProductionAuthenticationTests {
         assertEquals(403, login(PASSWORD, null, session).statusCode());
         var accepted = login(PASSWORD, csrf(form.body()), session);
         assertEquals(302, accepted.statusCode());
-        assertTrue(accepted.headers().firstValue("location").orElseThrow().endsWith("/dashboard"));
+        assertEquals("/admin/users", URI.create(accepted.headers().firstValue("location").orElseThrow()).getPath());
         String authenticated = cookie(accepted);
         assertNotEquals(session, authenticated);
         assertEquals(302, get("/dashboard", authenticated).statusCode());

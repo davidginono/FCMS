@@ -285,6 +285,5 @@ document.addEventListener("DOMContentLoaded", () => {
 document.addEventListener('click',event=>{const button=event.target.closest('[data-dismiss-notice]');if(!button)return;const notice=button.closest('.console-message');const focused=notice?.contains(document.activeElement);notice?.remove();if(focused)(document.querySelector('[data-resource-notice]')||document.getElementById('main-content'))?.focus();});
 
 
-document.addEventListener('DOMContentLoaded',()=>{const title=document.querySelector('main h1,[data-workspace-title]'),current=document.querySelector('.erp-page-path [aria-current=page]');if(title&&current)current.textContent=title.textContent.trim();});
 
 })();

@@ -15,7 +15,7 @@ public class ReportingForm {
     @NotNull
     @Pattern(
             regexp =
-                    "|CURRENT_ASSETS|NON_CURRENT_ASSETS|CURRENT_LIABILITIES|NON_CURRENT_LIABILITIES|UNCLASSIFIED")
+                    "|CURRENT_ASSETS|NON_CURRENT_ASSETS|CURRENT_LIABILITIES|NON_CURRENT_LIABILITIES|UNCLASSIFIED|INCOME_TAX")
     private String section = "";
 
     @Min(0)
@@ -85,4 +85,8 @@ public class ReportingForm {
     public void setReason(String v) {
         reason = v;
     }
+    @jakarta.validation.constraints.Pattern(regexp="|OPERATING|INVESTING|FINANCING")
+    private String cashFlow="";
+    public String getCashFlow(){return cashFlow;}
+    public void setCashFlow(String value){cashFlow=value;}
 }

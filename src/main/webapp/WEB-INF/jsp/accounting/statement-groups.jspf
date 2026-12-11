@@ -1,0 +1,4 @@
+<c:if test="${statementDocument.grouped()}">
+<tr class="fs-column-groups"><c:forEach items="${statementDocument.columns()}" var="groupColumn">
+<c:if test="${groupColumn.span() gt 0}"><th scope="colgroup" colspan="${groupColumn.span()}" class="fs-number fs-print-number"><c:out value="${groupColumn.group()}"/></th></c:if>
+</c:forEach></tr></c:if>

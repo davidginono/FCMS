@@ -45,6 +45,7 @@
   const sidebar=document.querySelector('[data-fcms-sidebar-panel]'),nav=sidebar?.querySelector('.app-sidebar-nav');
   const toggle=document.querySelector('[data-fcms-sidebar-toggle]'),close=sidebar?.querySelector('[data-shell-sidebar-close]'),overlay=document.querySelector('[data-fcms-sidebar-overlay]');
   if(!sidebar||!toggle||!nav)return;
+  const title=sidebar.querySelector('.app-sidebar-toggle-label');
   const desktop=matchMedia('(min-width:900px)');
   const shell=document.documentElement,focused=Boolean(document.querySelector('[data-resource-form-page],[data-focused-workspace]'));
   const wasFocused=shell.hasAttribute('data-sidebar-focused-page');
@@ -58,10 +59,12 @@
   shell.toggleAttribute('data-sidebar-focused-page',focused);
   function sync(){
    const open=desktop.matches?!document.body.classList.contains('fcms-navigation-closed'):sidebar.classList.contains('is-open');
+   const restoreFocus=!open&&sidebar.contains(document.activeElement);
    sidebar.inert=!desktop.matches&&!open;nav.inert=!open;
+   if(title)title.inert=!open;
    for(const button of [toggle,close].filter(Boolean)){button.setAttribute('aria-expanded',String(open));button.setAttribute('aria-label',open?document.body.dataset.navClose:document.body.dataset.navOpen);}
    overlay?.classList.toggle('hidden',desktop.matches||!open);document.body.classList.toggle('sidebar-open',!desktop.matches&&open);
-   if(!open&&nav.contains(document.activeElement))(desktop.matches?close:toggle)?.focus();
+   if(restoreFocus)(desktop.matches?close:toggle)?.focus();
    window.FcmsModalWorkspace?.sync();
   }
   function flip(){
@@ -73,6 +76,9 @@
   }
   toggle.addEventListener('click',flip);close?.addEventListener('click',flip);
   overlay?.addEventListener('click',()=>{sidebar.classList.remove('is-open');sync();});
+  sidebar.addEventListener('transitionend',event=>{
+   if(event.target===sidebar&&event.propertyName==='transform')window.FcmsModalWorkspace?.sync();
+  });
   desktop.addEventListener('change',sync);sync();
   const links=[...nav.querySelectorAll('a[href]')];
   function markCurrent(){
@@ -82,8 +88,7 @@
   if(legacyJournal && voucherKind)current.pathname=legacyJournal[1]+'/accounting/vouchers/'+({RECEIPT:'receipts',PAYMENT:'payments'}[voucherKind]||'journals');
   for(const link of links){
    link.classList.remove('is-active');link.removeAttribute('aria-current');const url=new URL(link.href);
-   const dashboard=/^(?:\/(?:admin|staff|accounting|director))?\/dashboard$/;
-   if(current.pathname!==url.pathname&&!(dashboard.test(current.pathname)&&dashboard.test(url.pathname))&&!current.pathname.startsWith(url.pathname+'/'))continue;
+   if(current.pathname!==url.pathname&&!current.pathname.startsWith(url.pathname+'/'))continue;
    if([...url.searchParams].some(([key,value])=>current.searchParams.get(key)!==value))continue;
    const score=url.pathname.length+url.searchParams.size*100;if(score>rank){rank=score;selected=link;}
   }

@@ -1,5 +1,5 @@
 (() => {
-    const form = document.querySelector('.fcms-form');
+    const form = document.querySelector('.fcms-form[method="post" i]');
     const modal = document.getElementById('fcms-discard-modal');
     if (!form || !modal) return;
     document.body.appendChild(modal);
@@ -11,13 +11,67 @@
         disabledOnSubmit.forEach(button => button.disabled = false); disabledOnSubmit.clear();
         form.querySelectorAll('[data-fcms-submitter]').forEach(command => command.remove());
     };
-    const values = () => JSON.stringify(Array.from(form.elements).filter(el => el.name && (el.type !== 'hidden' || form.hasAttribute('data-financial-form')) && el.type !== 'submit' && el.name !== 'action').map(el => [el.name, el.value, el.checked]));
+    const unorderedFields = new Set((form.dataset.formUnorderedFields || '').split(/\s+/).filter(Boolean));
+    const values = () => {
+        const entries = Array.from(form.elements)
+            .filter(el => el.name && (el.type !== 'hidden' || form.hasAttribute('data-financial-form')) && el.type !== 'submit' && el.name !== 'action')
+            .map(el => [el.name, el.value, el.checked]);
+        if (!unorderedFields.size) return JSON.stringify(entries);
+        const ordered = entries.filter(([name]) => !unorderedFields.has(name));
+        const unordered = entries.filter(([name]) => unorderedFields.has(name)).map(entry => JSON.stringify(entry)).sort();
+        return JSON.stringify([ordered, unordered]);
+    };
     let initial = values();
     const currency = form.querySelector('[data-form-currency]');
     if (currency) {
         const syncCurrency = () => form.querySelectorAll('[data-form-currency-label]').forEach(label => label.textContent = currency.value);
         currency.addEventListener('change', syncCurrency);
         syncCurrency();
+    }
+    const items = form.querySelector('[data-sales-items]');
+    if (items) {
+        const rows = items.querySelector('[data-sales-rows]');
+        const add = items.querySelector('[name="addItem"]');
+        let identity = 0;
+        const syncItems = () => {
+            Array.from(rows.children).forEach((row, index) => {
+                row.querySelectorAll('input,textarea').forEach(control => {
+                    control.name = control.name.replace(/^items\[\d+\]/, 'items[' + index + ']');
+                });
+                row.querySelectorAll('[data-sales-row-number]').forEach(label => label.textContent = index + 1);
+                const remove = row.querySelector('[name="removeItem"]');
+                remove.value = index;
+                remove.hidden = rows.children.length === 1;
+            });
+            add.disabled = rows.children.length >= 50;
+        };
+        items.addEventListener('click', event => {
+            const button = event.target.closest('button[name="addItem"],button[name="removeItem"]');
+            if (!button) return;
+            event.preventDefault();
+            if (button === add && rows.children.length < 50) {
+                const row = rows.firstElementChild.cloneNode(true);
+                const suffix = '-new-' + ++identity;
+                row.querySelectorAll('.fcms-error').forEach(error => error.remove());
+                row.querySelectorAll('input,textarea').forEach(control => {
+                    const label = row.querySelector('label[for="' + control.id + '"]');
+                    control.id = control.id.replace(/(?:-new)?-\d+$/, suffix);
+                    label.htmlFor = control.id;
+                    control.removeAttribute('aria-invalid');
+                    control.removeAttribute('aria-describedby');
+                    control.value = control.type === 'number' ? '0' : '';
+                });
+                rows.append(row);
+                syncItems();
+                row.querySelector('textarea').focus();
+            } else if (button !== add && rows.children.length > 1) {
+                button.closest('fieldset').remove();
+                syncItems();
+                add.focus();
+            }
+        });
+        items.querySelectorAll('button').forEach(button => button.type = 'button');
+        syncItems();
     }
     const errorSummary = form.querySelector('.fcms-alert');
     const errors = errorSummary?.textContent.trim();
@@ -155,7 +209,10 @@
         error.textContent = control.validity.valueMissing ? document.body.dataset.formRequired : document.body.dataset.formInvalid;
         decorateErrors();
     }
-    form.addEventListener('focusout', event => validate(event.target));
+    form.addEventListener('focusout', event => {
+        // Keep row actions under the pointer until a click can remove or reorder the row.
+        if (!event.relatedTarget?.closest?.('[data-native-form-command]')) validate(event.target);
+    });
     form.addEventListener('input', event => { if (event.target.closest('.fcms-field')?.querySelector('[data-client-error]')) validate(event.target); });
     form.addEventListener('change', event => { if (event.target.closest('.fcms-field')?.querySelector('[data-client-error]')) validate(event.target); });
     form.addEventListener('invalid', event => { event.preventDefault(); validate(event.target); queueMicrotask(() => decorateErrors(true)); }, true);

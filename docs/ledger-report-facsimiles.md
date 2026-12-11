@@ -1,5 +1,7 @@
 # Operational ledger report facsimiles
 
+The [GL-backed petty cash workspace](petty-cash-gl-cashbook.md) now exports through the approved GL account-ledger renderer. Its previous register PDF URL redirects there; the petty cash format described below remains historical evidence, including individual retained entry PDFs.
+
 The four ledger register exports now use dedicated stationery instead of the generic equal-width PDF table. The owning LedgerService prepares rows, exact money/unit totals and current account counters in a read-only REPEATABLE_READ transaction. Financial commands, permissions, migrations and dependencies are unchanged. Exports retain the existing 1,000-row ceiling and original request pagination is restored on success or failure. The controller returns application/pdf with no-store.
 
 ## Source formats

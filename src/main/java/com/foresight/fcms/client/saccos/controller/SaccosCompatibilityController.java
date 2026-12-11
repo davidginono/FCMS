@@ -97,7 +97,7 @@ public class SaccosCompatibilityController {
             RedirectAttributes redirectAttributes) {
         addYear(redirectAttributes, financialYearId, null);
         addStatus(redirectAttributes, status);
-        return "redirect:/clients/saccos/export.csv";
+        return "redirect:/clients/saccos/export.xlsx";
     }
 
     @PostMapping("/print_paidsaccos.php")
@@ -128,7 +128,7 @@ public class SaccosCompatibilityController {
             @RequestParam(name = "fyear_id", required = false) Long financialYearId,
             RedirectAttributes redirectAttributes) {
         addYear(redirectAttributes, financialYearId, null);
-        return "redirect:/clients/saccos/export.csv";
+        return "redirect:/clients/saccos/export.xlsx";
     }
 
     private void addYear(RedirectAttributes attributes, Long financialYearId, String fyear) {

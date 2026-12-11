@@ -24,6 +24,14 @@ public class WorkForm {
     }
 
     private Long clientId;
+    @jakarta.validation.constraints.Pattern(regexp = "|(saccos|amcos|unions|microfinance|others|type-[0-9]+):[1-9][0-9]{0,17}")
+    private String clientKey;
+    private java.time.LocalDate activityDate;
+
+    public String getClientKey() { return clientKey; }
+    public void setClientKey(String value) { clientKey = value; }
+    public java.time.LocalDate getActivityDate() { return activityDate; }
+    public void setActivityDate(java.time.LocalDate value) { activityDate = value; }
 
     public Long getClientId() {
         return clientId;

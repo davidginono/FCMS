@@ -1,0 +1,19 @@
+<%@ page contentType="text/html; charset=UTF-8" pageEncoding="UTF-8" %>
+<%@ include file="/WEB-INF/jsp/shared/header.jspf" %>
+<div class="app-page-header"><h1 class="app-page-title"><spring:message code="equity.layout"/></h1></div>
+<div class="fcms-form-stack"><c:if test="${layout.revision()>0}"><a class="resource-table-id-link" href="<c:url value='/accounting/statements/layout/revisions/${layout.revision()}'/>"><spring:message code="gl.reporting.current"/> #<c:out value="${layout.revision()}"/></a></c:if>
+<section class="erp-resource-section"><h2><spring:message code="equity.groups"/></h2><div class="fcms-section-body">
+<c:forEach items="${layout.setup().components()}" var="item" varStatus="n"><div class="fcms-field"><c:choose><c:when test="${permissions.contains('accounting.setup')}"><a class="resource-table-id-link" href="<c:url value='/accounting/statements/layout/groups/${n.index}?revision=${layout.revision()}'/>"><c:out value="${pageContext.response.locale.language=='sw' and not empty item.nameSw()?item.nameSw():item.name()}"/></a></c:when><c:otherwise><c:out value="${pageContext.response.locale.language=='sw' and not empty item.nameSw()?item.nameSw():item.name()}"/></c:otherwise></c:choose></div></c:forEach>
+<c:if test="${empty layout.setup().components()}"><span><spring:message code="common.noRecords"/></span></c:if>
+<c:if test="${permissions.contains('accounting.setup') and layout.setup().components().size()<9}"><a class="app-btn btn-launch" href="<c:url value='/accounting/statements/layout/groups/${layout.setup().components().size()}?revision=${layout.revision()}'/>"><spring:message code="equity.addGroup"/></a></c:if>
+</div></section>
+<section class="erp-resource-section"><h2><spring:message code="equity.rows"/></h2><div class="fcms-section-body">
+<c:forEach items="${layout.setup().movements()}" var="item" varStatus="n"><div class="fcms-field"><c:choose><c:when test="${permissions.contains('accounting.setup')}"><a class="resource-table-id-link" href="<c:url value='/accounting/statements/layout/movements/${n.index}?revision=${layout.revision()}'/>"><c:out value="${pageContext.response.locale.language=='sw' and not empty item.nameSw()?item.nameSw():item.name()}"/></a></c:when><c:otherwise><c:out value="${pageContext.response.locale.language=='sw' and not empty item.nameSw()?item.nameSw():item.name()}"/></c:otherwise></c:choose> — <spring:message code="gl.equity.movement.${item.category()}"/></div></c:forEach>
+<c:if test="${empty layout.setup().movements()}"><span><spring:message code="common.noRecords"/></span></c:if>
+<c:if test="${permissions.contains('accounting.setup') and layout.setup().movements().size()<30}"><a class="app-btn btn-launch" href="<c:url value='/accounting/statements/layout/movements/${layout.setup().movements().size()}?revision=${layout.revision()}'/>"><spring:message code="equity.addRow"/></a></c:if>
+</div></section>
+<section class="erp-resource-section"><h2><spring:message code="gl.reporting.pending"/></h2><div class="fcms-section-body">
+<c:forEach items="${pending.rows()}" var="item"><div class="fcms-field"><a class="resource-table-id-link" href="<c:url value='/accounting/statements/layout/revisions/${item.id()}'/>">#<c:out value="${item.id()}"/></a> <c:out value="${item.reason()}"/></div></c:forEach><c:if test="${empty pending.rows()}"><spring:message code="common.noRecords"/></c:if>
+<div class="fcms-form-actions"><c:if test="${pending.page()>0}"><a class="app-btn btn-neutral" href="<c:url value='/accounting/statements/layout?page=${pending.page()-1}&amp;size=${pending.size()}'/>"><spring:message code="common.previous"/></a></c:if><c:if test="${pending.hasNext()}"><a class="app-btn btn-neutral" href="<c:url value='/accounting/statements/layout?page=${pending.page()+1}&amp;size=${pending.size()}'/>"><spring:message code="common.next"/></a></c:if></div></div></section>
+</div>
+<%@ include file="/WEB-INF/jsp/shared/footer.jspf" %>

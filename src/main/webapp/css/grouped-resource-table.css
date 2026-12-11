@@ -27,3 +27,6 @@
 .aws-console [data-coa-tree] .coa-filters > .erp-table-toolbar__search {flex:1.5 1 180px;}
 .aws-console [data-coa-tree] .coa-filters > .erp-table-toolbar__control {flex:1 1 125px;}
 @media(max-width:767px){.aws-console [data-coa-tree] .coa-filters > :is(.erp-table-toolbar__search,.erp-table-toolbar__control){flex-basis:100%;}}
+
+.aws-console #coa-register .resource-split-layout:not(.resource-split-open)>.erp-table-scroll,.aws-console #coa-register>.erp-table-scroll{height:auto;min-height:var(--coa-canvas-floor,max(180px,calc(100dvh - 280px)));max-height:none;overflow:auto;resize:vertical}
+@media print{.aws-console #coa-register .erp-table-scroll{min-height:0!important;resize:none}}

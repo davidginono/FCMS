@@ -43,7 +43,7 @@ public record ClientCategoryRowDto(
         return contractFile != null && !contractFile.isBlank();
     }
 
-    public BigDecimal amountRemaining() { return annualFee.subtract(amount); }
+    public BigDecimal amountRemaining() { return annualFee.subtract(amount).subtract(withholdingTax); }
 
     public BigDecimal revenueTotal() {
         return amount.add(systemInstallFee)

@@ -1,14 +1,13 @@
 <%@ page contentType="text/html; charset=UTF-8" pageEncoding="UTF-8" %>
 <%@ include file="/WEB-INF/jsp/shared/header.jspf" %>
-<link rel="stylesheet" href="<c:url value='/css/grouped-resource-table.css?v=20261116-coa-tree2'/>">
-<nav data-table-context-for="gl-accounts" ${empty groupPath?'hidden':''} class="erp-page-path" aria-label="<spring:message code='common.breadcrumb'/>"><a href="<c:url value='/accounting/accounts'/>"><spring:message code="gl.accounts"/></a><c:forEach items="${groupPath}" var="ancestor" varStatus="pathStatus"><span aria-hidden="true"> / </span><c:choose><c:when test="${pathStatus.last}"><span aria-current="page"><c:out value="${ancestor.code()}"/></span></c:when><c:otherwise><a href="<c:url value='/accounting/accounts?parentId=${ancestor.id()}'/>"><c:out value="${ancestor.code()}"/></a></c:otherwise></c:choose></c:forEach></nav>
+<link rel="stylesheet" href="<c:url value='/css/grouped-resource-table.css?v=20261119-viewport'/>">
 <div class="accounting-workspace accounting-resource-workspace">
-<section id="coa-register" class="erp-table-wrap" data-resource-table="${resourceKey}" data-coa-tree data-table-selection="single" data-resource-split data-table-page-size="${query.size}" data-table-page-size-options="10 25 50 100" data-table-sync-query="true"
+<section id="coa-register" class="register-full-page erp-table-wrap" data-resource-table="${resourceKey}" data-coa-tree data-table-selection="single" data-resource-split data-table-page-size="${query.size}" data-table-page-size-options="10 25 50 100" data-table-sync-query="true"
  data-children-url="<c:url value='/accounting/accounts/children'/>" data-base-url="<c:url value='/accounting/accounts'/>"
  data-expand="<spring:message code='gl.group.expand'/>" data-collapse="<spring:message code='gl.group.collapse'/>"
  data-load-error="<spring:message code='table.loadError'/>" data-loading="<spring:message code='gl.coa.loading'/>" data-empty="<spring:message code='gl.coa.emptyChildren'/>" data-retry="<spring:message code='gl.coa.retry'/>">
  <div class="app-table-titlebar coa-titlebar">
-  <h2><spring:message code="gl.accounts"/> <span class="app-table-count">(${chartTotal})</span></h2>
+  <h1><spring:message code="gl.accounts"/> <span class="app-table-count">(${chartTotal})</span></h1>
   <div class="app-table-toolbar accounting-actions">
    <button type="button" class="app-btn btn-neutral" data-table-command data-coa-command="view" disabled><spring:message code="common.view"/></button>
    <button type="button" class="app-btn btn-neutral" data-table-command data-coa-command="children" disabled><spring:message code="gl.childAccounts"/></button>
@@ -35,5 +34,5 @@
  <%@ include file="/WEB-INF/jsp/reusableuicomponents/register-pager.jspf" %>
 </section>
 </div>
-<script defer src="<c:url value='/js/grouped-resource-table.js?v=20261117-coa-review'/>"></script>
+<script defer src="<c:url value='/js/grouped-resource-table.js?v=20261119-viewport'/>"></script>
 <%@ include file="/WEB-INF/jsp/shared/footer.jspf" %>

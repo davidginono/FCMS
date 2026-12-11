@@ -1,12 +1,56 @@
 package com.foresight.fcms.modules;
 
+import com.foresight.fcms.finance.ledger.model.LedgerKind;
+import com.foresight.fcms.shared.time.ApplicationCalendar;
 import org.springframework.jdbc.core.JdbcTemplate;
+import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.util.UUID;
 
 /** Historical data fixtures for surviving workflows; no application setup endpoints are used. */
 final class AccountingHistoryFixtures {
     private AccountingHistoryFixtures() {}
+
+    static final class LedgerMovement {
+        final String description;
+        final String category;
+        final BigDecimal amount;
+        LocalDate date = ApplicationCalendar.today();
+        String reference = UUID.randomUUID().toString();
+        String paymentMode = "CASH";
+        long units;
+
+        LedgerMovement(String amount, String description, String category) {
+            this.amount = new BigDecimal(amount);
+            this.description = description;
+            this.category = category;
+        }
+    }
+
+    /** Seed a historical signed movement and the corresponding subsidiary ledger balance. */
+    static long ledgerEntry(JdbcTemplate db, LedgerKind kind, LedgerMovement movement, String email) {
+        return ledgerEntry(db,kind.name(),movement,email);
+    }
+
+    static long ledgerEntry(JdbcTemplate db, String kind, LedgerMovement movement, String email) {
+        var tx = new org.springframework.transaction.support.TransactionTemplate(
+                new org.springframework.jdbc.support.JdbcTransactionManager(java.util.Objects.requireNonNull(db.getDataSource())));
+        return tx.execute(status -> {
+            record Balance(BigDecimal amount, long units) {}
+            var balance = db.queryForObject("""
+                    update ledger_accounts set balance=balance+?, units=units+?, version=version+1
+                    where kind=? returning balance, units
+                    """, (row, index) -> new Balance(row.getBigDecimal(1), row.getLong(2)),
+                    movement.amount, movement.units, kind);
+            return db.queryForObject("""
+                    insert into ledger_entries(kind,transaction_date,description,category,reference,
+                        payment_mode,amount_delta,units_delta,actor_id,request_key,payload_hash,balance_after,units_after)
+                    select ?,?,?,?,?,?,?,?,id,?,'historical-fixture',?,? from users where email=? returning id
+                    """, Long.class, kind, movement.date, movement.description, movement.category,
+                    movement.reference, movement.paymentMode, movement.amount, movement.units, UUID.randomUUID(),
+                    balance.amount(), balance.units(), email);
+        });
+    }
 
     static void books(JdbcTemplate db, LocalDate opening, String mode, String maker, String checker) {
         db.update("insert into gl_books(id,opening_date,policy_reference,opening_mode,state,maker_id,checker_id,approved_at)"

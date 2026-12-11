@@ -1,0 +1,7 @@
+<div id="fcms-detail-labels" hidden
+     data-sections="<spring:message code='detail.sections'/>"
+     data-copy="<spring:message code='detail.copy'/>"
+     data-copied="<spring:message code='detail.copied'/>"
+     data-copy-failed="<spring:message code='detail.copyFailed'/>"></div>
+
+<template id="fcms-header-actions"><ui:detailActions/></template>

@@ -72,7 +72,9 @@ class OperationalReportPdfTests {
                 "Synthetic creator",
                 null,
                 "",
-                null);
+                null,
+                null,
+                "");
     }
 
     String text(byte[] bytes, String file) throws Exception {

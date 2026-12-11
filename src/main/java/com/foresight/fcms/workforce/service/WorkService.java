@@ -41,11 +41,18 @@ public class WorkService {
     }
 
     private static final String SELECT =
-            "select w.*,u.first_name||' '||u.last_name as owner,coalesce(c.saccos_name,'') as"
+            "select w.*,u.first_name||' '||u.last_name as owner,coalesce(c.saccos_name,cp.name,'') as"
                 + " client,coalesce(m.first_name||' '||m.last_name,'') as"
-                + " creator,coalesce(p.first_name||' '||p.last_name,'') as preparer from work_items"
+                + " creator,coalesce(p.first_name||' '||p.last_name,'') as preparer,"
+                + " case when w.kind='REPORT' and w.work_type='GROUP' then array_to_string(array("
+                + " select member.first_name||' '||member.last_name from work_participants wp"
+                + " join iam_staff_directory member on member.id=wp.user_id where wp.work_id=w.id"
+                + " order by member.first_name,member.id limit 20), ', ') else '' end as team"
+                + " from work_items"
                 + " w join iam_staff_directory u on u.id=w.owner_id left join"
-                + " client_saccos_directory c on c.id=w.client_id left join iam_staff_directory m"
+                + " client_saccos_directory c on c.id=w.client_id"
+                + " left join client_profile_directory cp on cp.client_key=w.report_client_key"
+                + " and cp.category<>'saccos' left join iam_staff_directory m"
                 + " on m.id=w.created_by left join iam_staff_directory p on p.id=w.prepared_by";
 
     private WorkView row(java.sql.ResultSet r, int n) throws java.sql.SQLException {
@@ -72,7 +79,9 @@ public class WorkService {
                 r.getString("creator"),
                 r.getObject("prepared_by", Long.class),
                 r.getString("preparer"),
-                null);
+                null,
+                r.getString("report_client_key"),
+                r.getString("team"));
     }
 
     @Transactional(readOnly = true)
@@ -85,6 +94,8 @@ public class WorkService {
         String dateColumn =
                 created ? "(w.created_at at time zone 'Africa/Dar_es_Salaam')" : "w.start_at";
         boolean all = a.has(k.claim + ".read.all");
+        String clientKey = k == WorkKind.REPORT && q instanceof WorkQuery workQuery
+                ? workQuery.getClientKey() : null;
         String sql =
                 SELECT
                         + " where w.kind=? and (? or w.owner_id=? or (? and exists(select 1 from"
@@ -92,7 +103,9 @@ public class WorkService {
                         + " w.created_by=?)) and (?::bigint is null or w.owner_id=?::bigint or (?"
                         + " and exists(select 1 from work_participants selected where"
                         + " selected.work_id=w.id and selected.user_id=?::bigint))) and (?::bigint"
-                        + " is null or w.client_id=?::bigint) and lower(w.subject||'"
+                        + " is null or w.client_id=?::bigint)"
+                        + " and (?::text is null or w.report_client_key=? or 'saccos:'||w.client_id=?)"
+                        + " and lower(w.subject||'"
                         + " '||w.description) like ? escape '!' and (?='' or w.status=?) and"
                         + " (?::date is null or "
                         + dateColumn
@@ -123,7 +136,7 @@ public class WorkService {
                         k.name(),
                         all,
                         a.id(),
-                        !a.has("workspace.staff"),
+                        k == WorkKind.REPORT,
                         a.id(),
                         canAssign(a, k),
                         a.id(),
@@ -133,6 +146,9 @@ public class WorkService {
                         q.getOwnerId(),
                         q.getClientId(),
                         q.getClientId(),
+                        clientKey,
+                        clientKey,
+                        clientKey,
                         q.pattern(),
                         q.getStatus(),
                         q.getStatus(),
@@ -159,7 +175,7 @@ public class WorkService {
                         k.name(),
                         a.has(k.claim + ".read.all"),
                         a.id(),
-                        !a.has("workspace.staff"),
+                        k == WorkKind.REPORT,
                         a.id(),
                         canAssign(a, k),
                         a.id())
@@ -193,9 +209,11 @@ public class WorkService {
                                         && form.getParticipants().contains(c.id()))
                         .toList(),
                 "clients",
-                k == WorkKind.LEAVE || !(actor.has("client.read") || actor.has("client.lookup"))
-                        ? List.of()
-                        : clients.saccos("", form.getClientId()));
+                k != WorkKind.TASK || !canLookupClients(actor) ? List.of() : clients.saccos("", form.getClientId()),
+                "activityClients",
+                k != WorkKind.REPORT || !canLookupClients(actor) ? List.of()
+                        : activityClients(clientChoiceKey(form.getClientKey(), form.getClientId())),
+                "selectedClientKey", k == WorkKind.REPORT ? clientChoiceKey(form.getClientKey(), form.getClientId()) : "");
     }
 
     @Transactional(readOnly = true)
@@ -213,10 +231,14 @@ public class WorkService {
         var f = new WorkForm();
         f.setOwnerId(w.ownerId());
         f.setClientId(w.clientId());
+        f.setClientKey(w.reportClientKey());
         f.setSubject(w.subject());
         f.setDescription(w.description());
         f.setStartAt(w.startAt());
         f.setEndAt(w.endAt());
+        if (w.kind().equals("REPORT") && w.startAt().equals(w.endAt())
+                && w.startAt().toLocalTime().equals(java.time.LocalTime.MIDNIGHT))
+            f.setActivityDate(w.startAt().toLocalDate());
         f.setWorkType(w.workType());
         f.setOutcome(w.outcome());
         f.setExplanation(w.explanation());
@@ -237,6 +259,43 @@ public class WorkService {
     private boolean canAssign(AccessService.Actor actor, WorkKind kind) {
         return kind == WorkKind.TASK && actor.has("task.manage")
                 || kind == WorkKind.REPORT && actor.has("staff-report.assign");
+    }
+
+    private static boolean canLookupClients(AccessService.Actor actor) {
+        return actor.has("client.read") || actor.has("client.lookup");
+    }
+
+    private static String clientChoiceKey(String key, Long saccosId) {
+        if (key != null && !key.isBlank()) return key;
+        return saccosId == null ? "" : "saccos:" + saccosId;
+    }
+
+    private List<ClientDirectoryService.VoucherClient> activityClients(String selectedKey) {
+        var choices = new LinkedHashMap<String, ClientDirectoryService.VoucherClient>();
+        if (!selectedKey.isEmpty())
+            clients.findVoucherClient(selectedKey).ifPresent(client -> choices.put(client.id(), client));
+        clients.voucherClients("", 0).items().forEach(c -> choices.putIfAbsent(c.id(), c));
+        return List.copyOf(choices.values());
+    }
+
+    private String reportClientKey(WorkKind kind, WorkForm form) {
+        var key = form.getClientKey();
+        if (key == null || key.isBlank()) return null;
+        if (kind != WorkKind.REPORT) throw new FieldValidationException("error.invalid", "clientKey");
+        try {
+            if (key.startsWith("saccos:")) {
+                long id = Long.parseLong(key.substring("saccos:".length()));
+                if (form.getClientId() != null && form.getClientId() != id)
+                    throw new IllegalArgumentException("error.invalid");
+                clients.requireSaccos(id);
+                form.setClientId(id);
+                return null;
+            }
+            if (form.getClientId() != null) throw new IllegalArgumentException("error.invalid");
+            return clients.voucherClient(key).id();
+        } catch (IllegalArgumentException e) {
+            throw new FieldValidationException("error.invalid", "clientKey");
+        }
     }
 
     private boolean mayPrepare(AccessService.Actor actor, WorkKind kind, WorkView record) {
@@ -265,7 +324,7 @@ public class WorkService {
         return com.foresight.fcms.shared.command.CommandFingerprint.of(
                 kind.name(),
                 Long.toString(owner),
-                Objects.toString(form.getClientId(), ""),
+                Objects.toString(form.getClientId(), Objects.toString(form.getClientKey(), "")),
                 form.getSubject().trim(),
                 form.getDescription(),
                 form.getStartAt().toString(),
@@ -291,6 +350,10 @@ public class WorkService {
                 && !Set.of("DRAFT", "REJECTED", "PLANNED", "IN_PROGRESS")
                         .contains(existing.status()))
             throw new IllegalArgumentException("error.invalid");
+        if (kind == WorkKind.REPORT && form.getActivityDate() != null) {
+            form.setStartAt(form.getActivityDate().atStartOfDay());
+            form.setEndAt(form.getActivityDate().atStartOfDay());
+        }
         if (form.getEndAt().isBefore(form.getStartAt()))
             throw new FieldValidationException("error.dates", "endAt");
         long owner =
@@ -301,7 +364,9 @@ public class WorkService {
         if (kind == WorkKind.REPORT && form.getOwnerId() != null && form.getOwnerId() != owner)
             actor.require("staff-report.assign");
         if (canAssign(actor, kind)) users.requireActive(List.of(owner));
-        if (form.getClientId() != null) clients.requireSaccos(form.getClientId());
+        String reportClientKey = reportClientKey(kind, form);
+        if (form.getClientId() != null && (form.getClientKey() == null || form.getClientKey().isBlank()))
+            clients.requireSaccos(form.getClientId());
         if (kind == WorkKind.TASK && form.getClientId() == null)
             throw new FieldValidationException("form.required", "clientId");
         if (kind == WorkKind.REPORT
@@ -320,7 +385,13 @@ public class WorkService {
         if (kind == WorkKind.REPORT && form.getWorkType().equals("GROUP")) {
             team.add(owner);
             if (team.size() < 2) throw new FieldValidationException("form.participantsRequired", "participants");
-            users.requireActive(team);
+            if (team.size() > 20 || team.contains(null))
+                throw new FieldValidationException("error.invalid", "participants");
+            try {
+                users.requireActive(team);
+            } catch (IllegalArgumentException e) {
+                throw new FieldValidationException("error.invalid", "participants");
+            }
         } else team.clear();
         if (id == null) {
             String hash = creationHash(kind, form, owner, team);
@@ -359,12 +430,13 @@ public class WorkService {
             id =
                     db.queryForObject(
                             "insert into"
-                                + " work_items(kind,owner_id,client_id,subject,description,start_at,end_at,work_type,outcome,explanation,allowance,amount,status,created_by,request_key,prepared_by,creation_hash)"
-                                + " values (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?) returning id",
+                                + " work_items(kind,owner_id,client_id,report_client_key,subject,description,start_at,end_at,work_type,outcome,explanation,allowance,amount,status,created_by,request_key,prepared_by,creation_hash)"
+                                + " values (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?) returning id",
                             Long.class,
                             kind.name(),
                             owner,
                             form.getClientId(),
+                            reportClientKey,
                             form.getSubject().trim(),
                             form.getDescription(),
                             form.getStartAt(),
@@ -381,10 +453,11 @@ public class WorkService {
                             hash);
         } else if (db.update(
                         "update work_items set"
-                            + " owner_id=?,client_id=?,subject=?,description=?,start_at=?,end_at=?,work_type=?,outcome=?,explanation=?,allowance=?,amount=?,prepared_by=?,version=version+1,updated_at=current_timestamp"
+                            + " owner_id=?,client_id=?,report_client_key=?,subject=?,description=?,start_at=?,end_at=?,work_type=?,outcome=?,explanation=?,allowance=?,amount=?,prepared_by=?,version=version+1,updated_at=current_timestamp"
                             + " where id=? and kind=? and version=?",
                         owner,
                         form.getClientId(),
+                        reportClientKey,
                         form.getSubject().trim(),
                         form.getDescription(),
                         form.getStartAt(),
@@ -569,30 +642,17 @@ public class WorkService {
             if (query.getOwnerId() != null)
                 users.selected(Set.of(query.getOwnerId())).forEach(c -> staff.put(c.id(), c));
         }
+        String suppliedKey = kind == WorkKind.REPORT && query instanceof WorkQuery workQuery
+                ? workQuery.getClientKey() : null;
+        String selectedKey = clientChoiceKey(suppliedKey, query.getClientId());
         return Map.of(
                 "filterStaff",
                 List.copyOf(staff.values()),
                 "filterClients",
-                kind == WorkKind.LEAVE || !(actor.has("client.read") || actor.has("client.lookup"))
-                        ? List.of()
-                        : clients.saccos("", query.getClientId()));
-    }
-
-    @Transactional(readOnly = true)
-    public long count(WorkKind k) {
-        var a = access.require(k.claim + ".read");
-        return db.queryForObject(
-                "select count(*) from work_items w where kind=? and (? or owner_id=?"
-                        + " or (? and exists (select 1 from work_participants p where p.work_id=w.id"
-                        + " and p.user_id=?)) or (? and w.created_by=?))",
-                Long.class,
-                k.name(),
-                a.has(k.claim + ".read.all"),
-                a.id(),
-                !a.has("workspace.staff"),
-                a.id(),
-                canAssign(a, k),
-                a.id());
+                kind != WorkKind.TASK || !canLookupClients(actor) ? List.of() : clients.saccos("", query.getClientId()),
+                "filterActivityClients", kind == WorkKind.REPORT && canLookupClients(actor)
+                        ? activityClients(selectedKey) : List.of(),
+                "selectedClientKey", selectedKey);
     }
 
     private record Member(long workId, long staffId, String name) {}

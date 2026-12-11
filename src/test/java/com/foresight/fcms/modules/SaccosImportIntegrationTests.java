@@ -4,6 +4,8 @@ import static org.junit.jupiter.api.Assertions.*;
 
 import com.foresight.fcms.client.saccos.dto.*;
 import com.foresight.fcms.client.saccos.service.*;
+import com.foresight.fcms.client.service.ClientImportService;
+import com.foresight.fcms.client.service.ClientExcelParser;
 import com.foresight.fcms.shared.dto.RegisterQuery;
 
 import org.junit.jupiter.api.*;
@@ -37,12 +39,12 @@ import java.util.regex.Pattern;
         })
 @EnabledIfEnvironmentVariable(
         named = "FCMS_TEST_DB_URL",
-        matches = "jdbc:postgresql://127.0.0.1:5432/fcms_codex_verify_.*")
+        matches = "jdbc:postgresql://127[.]0[.]0[.]1:[0-9]{1,5}/fcms_codex_verify_[a-zA-Z0-9_]+")
 class SaccosImportIntegrationTests {
-    static final String SCHEMA = "csv_import_" + UUID.randomUUID().toString().replace("-", "");
+    static final String SCHEMA = "excel_import_" + UUID.randomUUID().toString().replace("-", "");
     static final String PASSWORD = "ImportVerification123!";
     static final String HEADER =
-            "Saccos_Name,Entry_Date,Region,financial_year,payment_status,Amount,Annual_fee\r\n";
+            "Name,Entry_Date,Region,Financial_year,Number of members,Contact name\r\n";
 
     @DynamicPropertySource
     static void properties(DynamicPropertyRegistry properties) {
@@ -53,7 +55,7 @@ class SaccosImportIntegrationTests {
         properties.add("spring.flyway.default-schema", () -> SCHEMA);
     }
 
-    @Autowired SaccosImportService imports;
+    @Autowired ClientImportService imports;
     @Autowired SaccosService saccos;
     @Autowired JdbcTemplate db;
     @Autowired PasswordEncoder passwords;
@@ -94,16 +96,16 @@ class SaccosImportIntegrationTests {
     }
 
     String row(String name) {
-        return name + ",2026-11-01,Mwanza,2026,PAID,100.11,200.25\r\n";
+        return name + ",2026-11-01,Mwanza,2026,101,Reviewed contact\r\n";
     }
 
     MockMultipartFile file(String data) {
         return new MockMultipartFile(
-                "file", "clients.csv", "text/csv", data.getBytes(StandardCharsets.UTF_8));
+                "file", "clients.xlsx", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", ExcelTestWorkbooks.fromCsv(data));
     }
 
     UUID stage(String data) {
-        return imports.stage(file(data), UUID.randomUUID());
+        return imports.stage("saccos",file(data), UUID.randomUUID());
     }
 
     long count(String table) {
@@ -112,7 +114,58 @@ class SaccosImportIntegrationTests {
 
     long batch(UUID token) {
         return db.queryForObject(
-                "select id from saccos_import_batches where token=?", Long.class, token);
+                "select id from client_import_batches where token=?", Long.class, token);
+    }
+
+    @Autowired com.foresight.fcms.catalog.CatalogService catalog;
+
+    @Test
+    void configuredWorkbookUsesStableFieldIdsAndRechecksTheReviewedDefinition() throws Exception {
+        var form=new com.foresight.fcms.catalog.CatalogForm();
+        form.setNameEn("Catalog import schools");form.setNameSw("Shule za jaribio");form.setPrefix("XLS");
+        long id=catalog.save("TYPE",null,form);
+        var type=catalog.get(id);
+        form.setRevision(type.revision());form.setNameEn("Registration");form.setNameSw("Usajili");form.setRequired(true);
+        catalog.field(id,null,form);
+        String category=type.slug();
+        var field=catalog.fields(id,"CLIENT",catalog.get(id).revision()).getFirst();
+        String heading="Registration ["+field.id()+"]";
+        String csv="Name,Entry date,Region,Financial year,"+heading+"\nUpendo,2026-11-01,Arusha,2026,S-242";
+        assertTrue(imports.columns(category).stream().anyMatch(c->c.header().equals(heading) && c.required()));
+        UUID staged=imports.stage(category,file(csv),UUID.randomUUID());
+        assertTrue(imports.commit(category,staged));
+        var row=imports.preview(category,staged,new RegisterQuery()).records().rows().getFirst();
+        assertEquals("S-242",db.queryForObject("select field_values->>cast(? as text) from fcms_client_attributes where client_key=?",String.class,field.id(),category+":"+row.clientId()));
+        UUID outdated=imports.stage(category,file(csv),UUID.randomUUID());
+        form.setRevision(catalog.get(id).revision());form.setNameEn("District");form.setNameSw("Wilaya");
+        catalog.field(id,null,form);
+        assertThrows(IllegalArgumentException.class,()->imports.commit(category,outdated));
+        assertEquals("DRAFT",imports.preview(category,outdated,new RegisterQuery()).state());
+    }
+
+    @Test
+    void excelImportsEveryCategoryWithExactValuesAndCategoryScopedOwnership() throws Exception {
+        long journals=count("gl_journals");
+        var web=browser();
+        for(String category:List.of("saccos","amcos","unions","microfinance","others")) {
+            String table=category.equals("saccos")?"saccos":com.foresight.fcms.client.category.model.ClientCategory.fromSlug(category).getTableName();
+            long before=count(table);
+            String data="Name,Entry_date,Region,Number of members,Email,Operational_status"+(category.equals("others")?"":",Financial_year")+"\nSynthetic "+category+",2026-11-01,Test,475,school@example.invalid,INACTIVE"+(category.equals("others")?"":",2026")+"\n";
+            var file=new MockMultipartFile("file","clients.xlsx","application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",ExcelTestWorkbooks.fromCsv(data));
+            UUID key=UUID.randomUUID(),token=imports.stage(category,file,key);assertEquals(before,count(table));
+            assertEquals(token,imports.stage(category,file,key));
+            assertThrows(IllegalArgumentException.class,()->imports.preview(category.equals("saccos")?"others":"saccos",token,new RegisterQuery()));
+            assertTrue(imports.commit(category,token));assertTrue(imports.commit(category,token));assertEquals(before+1,count(table));
+            var row=imports.preview(category,token,new RegisterQuery()).records().rows().getFirst();assertNotNull(row.clientId());
+            assertEquals(475,db.queryForObject("select member_count from "+table+" where id=?",Integer.class,row.clientId()));
+            assertEquals("school@example.invalid",db.queryForObject("select contact_email from "+table+" where id=?",String.class,row.clientId()));
+            assertEquals("INACTIVE",db.queryForObject("select operational_status from "+table+" where id=?",String.class,row.clientId()));
+            assertEquals(category.equals("others"),db.queryForObject("select financial_year_id is null from "+table+" where id=?",Boolean.class,row.clientId()));
+            assertTrue(imports.committedRegister(category,token).startsWith("/clients/"+category));
+            var page=web.send(request("/clients/"+category+"/import").GET().build(),HttpResponse.BodyHandlers.ofString());assertEquals(200,page.statusCode());assertTrue(page.body().contains(".xlsx"));
+            java.nio.file.Files.createDirectories(java.nio.file.Path.of(".verification/client-annotations/xlsx-fixtures"));java.nio.file.Files.write(java.nio.file.Path.of(".verification/client-annotations/xlsx-fixtures",category+".xlsx"),file.getBytes());
+        }
+        assertEquals(journals,count("gl_journals"));
     }
 
     @Test
@@ -121,28 +174,28 @@ class SaccosImportIntegrationTests {
         var token = stage(HEADER + row("First Client") + row("Second Client"));
         var q = new RegisterQuery();
         q.setSize(10);
-        var preview = imports.preview(token, q);
+        var preview = imports.preview("saccos",token, q);
         assertEquals(before, count("saccos"));
         assertEquals(2, preview.rowCount());
         assertTrue(preview.importable());
-        assertEquals(new BigDecimal("400.50"), preview.annualFee());
-        assertEquals(new BigDecimal("200.22"), preview.paid());
+        assertEquals(0, preview.annualFee().signum());
+        assertEquals(0, preview.paid().signum());
         assertTrue(preview.records().rows().stream().allMatch(r -> r.clientId() == null));
         assertTrue(
                 preview.records().rows().getFirst().facts().stream()
-                        .anyMatch(f -> f.label().equals("client.datePaid") && f.value().isEmpty()));
-        assertTrue(imports.commit(token));
-        var result = imports.preview(token, q);
+                        .anyMatch(f -> f.label().equals("client.profile.email") && f.value().isEmpty()));
+        assertTrue(imports.commit("saccos",token));
+        var result = imports.preview("saccos",token, q);
         assertEquals("COMMITTED", result.state());
         assertFalse(result.importable());
         assertEquals(before + 2, count("saccos"));
         for (var row : result.records().rows()) {
             assertNotNull(row.clientId());
             assertEquals(
-                    new BigDecimal("100.11"),
+                    101,
                     db.queryForObject(
-                            "select amount from saccos where id=?",
-                            BigDecimal.class,
+                            "select member_count from saccos where id=?",
+                            Integer.class,
                             row.clientId()));
             assertNull(
                     db.queryForObject(
@@ -161,7 +214,7 @@ class SaccosImportIntegrationTests {
         assertEquals(
                 2,
                 db.queryForObject(
-                        "select count(*) from saccos_import_clients where batch_id=?",
+                        "select count(*) from client_import_clients where batch_id=?",
                         Integer.class,
                         batch(token)));
         assertEquals(
@@ -174,23 +227,23 @@ class SaccosImportIntegrationTests {
     }
 
     @Test
-    void archivedImportedClientRetainsItsReviewedFactsWithoutAnUnavailableDetailsLink() {
-        var token = stage(HEADER + row("Retained Archived Import"));
-        assertTrue(imports.commit(token));
+    void inactiveImportedClientRetainsReviewedFactsAndItsDetailsLink() {
+        var token = stage(HEADER + row("Retained Inactive Import"));
+        assertTrue(imports.commit("saccos",token));
         long id =
-                imports.preview(token, new RegisterQuery()).records().rows().getFirst().clientId();
-        saccos.hideSaccos(id);
-        var preview = imports.preview(token, new RegisterQuery());
+                imports.preview("saccos",token, new RegisterQuery()).records().rows().getFirst().clientId();
+        var form=saccos.formFor(id);form.setOperationalStatus("INACTIVE");saccos.updateSaccos(id,form,null);
+        var preview = imports.preview("saccos",token, new RegisterQuery());
         var row = preview.records().rows().getFirst();
         assertEquals("COMMITTED", preview.state());
-        assertNull(row.clientId());
-        assertEquals("Retained Archived Import", row.name());
-        assertEquals(new BigDecimal("100.11"), row.paid());
-        assertTrue(imports.commit(token));
+        assertEquals(id,row.clientId());
+        assertEquals("Retained Inactive Import", row.name());
+        assertEquals(0, row.paid().signum());
+        assertTrue(imports.commit("saccos",token));
         assertEquals(
                 id,
                 db.queryForObject(
-                        "select client_id from saccos_import_clients where batch_id=?",
+                        "select client_id from client_import_clients where batch_id=?",
                         Long.class,
                         batch(token)));
     }
@@ -198,18 +251,19 @@ class SaccosImportIntegrationTests {
     @Test
     void invalidRowsReferencesAndFileTypesNeverStageOrCreateClients() {
         long clients = count("saccos"),
-                batches = count("saccos_import_batches"),
+                batches = count("client_import_batches"),
                 audit = count("audit_events");
         for (String data :
                 List.of(
-                        HEADER + row("Private Name").replace("100.11", "-0.01"),
+                        "Name,Entry date,Region,Financial year,Annual fee\nPrivate,2026-11-01,Mwanza,2026,100.00",
+                        HEADER + row("Private Name").replace(",101,", ",-1,"),
                         HEADER + row("Private Name").replace(",2026,", ",9999,"),
                         HEADER + row("Private Name").replace("2026-11-01", "2026-02-29")))
             assertThrows(IllegalArgumentException.class, () -> stage(data));
         assertThrows(
                 IllegalArgumentException.class,
                 () ->
-                        imports.stage(
+                        imports.stage("saccos",
                                 new MockMultipartFile(
                                         "file",
                                         "payload.csv",
@@ -217,7 +271,7 @@ class SaccosImportIntegrationTests {
                                         (HEADER + row("Client")).getBytes(StandardCharsets.UTF_8)),
                                 UUID.randomUUID()));
         assertEquals(clients, count("saccos"));
-        assertEquals(batches, count("saccos_import_batches"));
+        assertEquals(batches, count("client_import_batches"));
         assertEquals(audit, count("audit_events"));
     }
 
@@ -226,24 +280,24 @@ class SaccosImportIntegrationTests {
         var request = UUID.randomUUID();
         String data = HEADER + row("Retry Client");
         long before = count("saccos");
-        var token = imports.stage(file(data), request);
-        assertEquals(token, imports.stage(file(data), request));
+        var token = imports.stage("saccos",file(data), request);
+        assertEquals(token, imports.stage("saccos",file(data), request));
         assertThrows(
                 IllegalArgumentException.class,
-                () -> imports.stage(file(data.replace("100.11", "100.12")), request));
-        assertTrue(imports.commit(token));
+                () -> imports.stage("saccos",file(data.replace(",101,", ",102,")), request));
+        assertTrue(imports.commit("saccos",token));
         var ids =
-                imports.preview(token, new RegisterQuery()).records().rows().stream()
-                        .map(SaccosImportService.Row::clientId)
+                imports.preview("saccos",token, new RegisterQuery()).records().rows().stream()
+                        .map(ClientImportService.Row::clientId)
                         .toList();
-        assertTrue(imports.commit(token));
+        assertTrue(imports.commit("saccos",token));
         assertEquals(
                 ids,
-                imports.preview(token, new RegisterQuery()).records().rows().stream()
-                        .map(SaccosImportService.Row::clientId)
+                imports.preview("saccos",token, new RegisterQuery()).records().rows().stream()
+                        .map(ClientImportService.Row::clientId)
                         .toList());
         assertEquals(before + 1, count("saccos"));
-        assertEquals(token, imports.stage(file(data), request));
+        assertEquals(token, imports.stage("saccos",file(data), request));
     }
 
     @Test
@@ -254,23 +308,23 @@ class SaccosImportIntegrationTests {
         long id = user(other, 2);
         actor(other);
         assertThrows(
-                AccessDeniedException.class, () -> imports.preview(token, new RegisterQuery()));
+                AccessDeniedException.class, () -> imports.preview("saccos",token, new RegisterQuery()));
         db.update("insert into user_claims(user_id,claim) values (?,'client.import')", id);
         assertThrows(AccessDeniedException.class, () -> imports.formAccess());
         db.update("insert into user_claims(user_id,claim) values (?,'client.write')", id);
         db.update("insert into user_claims(user_id,claim) values (?,'workspace.admin'),(?,'client.read')", id, id);
         assertDoesNotThrow(() -> imports.formAccess());
         assertThrows(
-                IllegalArgumentException.class, () -> imports.preview(token, new RegisterQuery()));
-        assertThrows(IllegalArgumentException.class, () -> imports.commit(token));
-        assertThrows(IllegalArgumentException.class, () -> imports.discard(token));
-        assertTrue(imports.drafts().isEmpty());
+                IllegalArgumentException.class, () -> imports.preview("saccos",token, new RegisterQuery()));
+        assertThrows(IllegalArgumentException.class, () -> imports.commit("saccos",token));
+        assertThrows(IllegalArgumentException.class, () -> imports.discard("saccos",token));
+        assertTrue(imports.drafts("saccos").isEmpty());
         assertEquals(before, count("saccos"));
         UUID own = stage(HEADER + row("Custom Claims Client"));
-        assertTrue(imports.commit(own));
+        assertTrue(imports.commit("saccos",own));
         actor(email);
         db.update("update users set status_id=2 where id=?", owner);
-        assertThrows(AccessDeniedException.class, () -> imports.commit(token));
+        assertThrows(AccessDeniedException.class, () -> imports.commit("saccos",token));
     }
 
     @Test
@@ -284,7 +338,7 @@ class SaccosImportIntegrationTests {
                         actor(email);
                         try {
                             barrier.await(10, TimeUnit.SECONDS);
-                            return imports.commit(token);
+                            return imports.commit("saccos",token);
                         } finally {
                             clear();
                         }
@@ -320,7 +374,7 @@ class SaccosImportIntegrationTests {
                             return new org.springframework.transaction.support.TransactionTemplate(
                                             transactions)
                                     .execute(status -> {
-                                        boolean result = imports.commit(token);
+                                        boolean result = imports.commit("saccos",token);
                                         locked.countDown();
                                         try {
                                             if (!release.await(10, TimeUnit.SECONDS))
@@ -340,7 +394,7 @@ class SaccosImportIntegrationTests {
             try {
                 assertTrue(locked.await(10, TimeUnit.SECONDS));
                 assertEquals(clients, count("saccos"));
-                assertEquals("DRAFT", imports.preview(token, new RegisterQuery()).state());
+                assertEquals("DRAFT", imports.preview("saccos",token, new RegisterQuery()).state());
                 rename =
                         executor.submit(() -> {
                             updateStarted.countDown();
@@ -375,7 +429,7 @@ class SaccosImportIntegrationTests {
             db.update("update financial_year set fyear='2026' where id=1");
         }
         assertEquals(clients + 1, count("saccos"));
-        assertEquals("COMMITTED", imports.preview(token, new RegisterQuery()).state());
+        assertEquals("COMMITTED", imports.preview("saccos",token, new RegisterQuery()).state());
     }
 
     @Test
@@ -391,21 +445,21 @@ class SaccosImportIntegrationTests {
                         + " function csv_fixture_failure()");
         try {
             assertThrows(
-                    org.springframework.dao.DataAccessException.class, () -> imports.commit(token));
+                    org.springframework.dao.DataAccessException.class, () -> imports.commit("saccos",token));
             assertEquals(clients, count("saccos"));
             assertEquals(audit, count("audit_events"));
             assertEquals(
                     0,
                     db.queryForObject(
-                            "select count(*) from saccos_import_clients where batch_id=?",
+                            "select count(*) from client_import_clients where batch_id=?",
                             Integer.class,
                             batch(token)));
-            assertEquals("DRAFT", imports.preview(token, new RegisterQuery()).state());
+            assertEquals("DRAFT", imports.preview("saccos",token, new RegisterQuery()).state());
         } finally {
             db.execute("drop trigger csv_fixture_failure on saccos");
             db.execute("drop function csv_fixture_failure()");
         }
-        assertTrue(imports.commit(token));
+        assertTrue(imports.commit("saccos",token));
         assertEquals(clients + 2, count("saccos"));
     }
 
@@ -415,30 +469,30 @@ class SaccosImportIntegrationTests {
         long before = count("saccos");
         db.update(
                 "insert into"
-                    + " saccos_import_batches(token,owner_id,request_key,digest,row_count,payload,total_annual_fee,total_paid,created_at,expires_at)"
+                    + " client_import_batches(token,owner_id,request_key,digest,row_count,payload,total_annual_fee,total_paid,created_at,expires_at)"
                     + " select"
                     + " ?,owner_id,?,digest,row_count,payload,total_annual_fee,total_paid,current_timestamp-interval"
-                    + " '26 hours',current_timestamp-interval '1 hour' from saccos_import_batches"
+                    + " '26 hours',current_timestamp-interval '1 hour' from client_import_batches"
                     + " where token=?",
                 expired,
                 UUID.randomUUID(),
                 original);
-        assertFalse(imports.preview(expired, new RegisterQuery()).importable());
-        assertFalse(imports.commit(expired));
-        assertEquals("EXPIRED", imports.preview(expired, new RegisterQuery()).state());
+        assertFalse(imports.preview("saccos",expired, new RegisterQuery()).importable());
+        assertFalse(imports.commit("saccos",expired));
+        assertEquals("EXPIRED", imports.preview("saccos",expired, new RegisterQuery()).state());
         assertEquals(
                 "[]",
                 db.queryForObject(
-                        "select payload::text from saccos_import_batches where token=?",
+                        "select payload::text from client_import_batches where token=?",
                         String.class,
                         expired));
-        imports.discard(original);
-        imports.discard(original);
-        var closed = imports.preview(original, new RegisterQuery());
+        imports.discard("saccos",original);
+        imports.discard("saccos",original);
+        var closed = imports.preview("saccos",original, new RegisterQuery());
         assertEquals("CANCELLED", closed.state());
         assertTrue(closed.records().rows().isEmpty());
-        assertEquals(new BigDecimal("100.11"), closed.paid());
-        assertThrows(IllegalArgumentException.class, () -> imports.commit(original));
+        assertEquals(0, closed.paid().signum());
+        assertThrows(IllegalArgumentException.class, () -> imports.commit("saccos",original));
         assertEquals(before, count("saccos"));
     }
 
@@ -448,7 +502,7 @@ class SaccosImportIntegrationTests {
         long before = count("saccos");
         db.update("update financial_year set fyear='2026 changed' where id=1");
         try {
-            assertThrows(IllegalArgumentException.class, () -> imports.commit(token));
+            assertThrows(IllegalArgumentException.class, () -> imports.commit("saccos",token));
             assertEquals(before, count("saccos"));
         } finally {
             db.update("update financial_year set fyear='2026' where id=1");
@@ -457,27 +511,27 @@ class SaccosImportIntegrationTests {
                 org.springframework.dao.DataAccessException.class,
                 () ->
                         db.update(
-                                "update saccos_import_batches set total_paid=0 where token=?",
+                                "update client_import_batches set total_paid=100 where token=?",
                                 token));
         assertThrows(
                 org.springframework.dao.DataAccessException.class,
                 () ->
                         db.update(
-                                "update saccos_import_batches set"
+                                "update client_import_batches set"
                                         + " state='COMMITTED',committed_at=current_timestamp where"
                                         + " token=?",
                                 token));
-        assertTrue(imports.commit(token));
+        assertTrue(imports.commit("saccos",token));
         assertThrows(
                 org.springframework.dao.DataAccessException.class,
-                () -> db.update("delete from saccos_import_batches where token=?", token));
+                () -> db.update("delete from client_import_batches where token=?", token));
         assertThrows(
                 org.springframework.dao.DataAccessException.class,
                 () ->
                         db.update(
-                                "update saccos_import_clients set ordinal=2 where batch_id=?",
+                                "update client_import_clients set ordinal=2 where batch_id=?",
                                 batch(token)));
-        assertThrows(IllegalArgumentException.class, () -> imports.discard(token));
+        assertThrows(IllegalArgumentException.class, () -> imports.discard("saccos",token));
     }
 
     @Test
@@ -488,28 +542,28 @@ class SaccosImportIntegrationTests {
         var q = new RegisterQuery();
         q.setSize(10);
         q.setPage(2);
-        var page = imports.preview(token, q);
+        var page = imports.preview("saccos",token, q);
         assertEquals(6, page.records().rows().size());
-        assertEquals(new BigDecimal("2602.86"), page.paid());
+        assertEquals(0, page.paid().signum());
         assertEquals(26, page.rowCount());
-        assertTrue(imports.commit(token));
+        assertTrue(imports.commit("saccos",token));
         assertEquals(
                 26,
                 db.queryForObject(
-                        "select count(*) from saccos_import_clients where batch_id=?",
+                        "select count(*) from client_import_clients where batch_id=?",
                         Integer.class,
                         batch(token)));
         var drafts = new ArrayList<UUID>();
         for (int i = 0; i < 10; i++) drafts.add(stage(HEADER + row("Quota Client " + i)));
-        assertEquals(10, imports.drafts().size());
+        assertEquals(10, imports.drafts("saccos").size());
         assertThrows(IllegalArgumentException.class, () -> stage(HEADER + row("Blocked Draft")));
-        imports.discard(drafts.getFirst());
+        imports.discard("saccos",drafts.getFirst());
         assertNotNull(stage(HEADER + row("Recovered Draft")));
-        assertEquals(10, imports.drafts().size());
+        assertEquals(10, imports.drafts("saccos").size());
     }
 
     @Test
-    void oversizedCsvReportsFailBeforeAnyAttachmentIsWrittenAndLegacyRoutesStayCanonical()
+    void oversizedWorkbooksFailBeforeAnyAttachmentIsWrittenAndLegacyRoutesStayCanonical()
             throws Exception {
         String prefix = "ExportBound-" + UUID.randomUUID();
         for (String table : List.of("saccos", "amcos")) {
@@ -520,12 +574,12 @@ class SaccosImportIntegrationTests {
                             + " ("
                             + name
                             + ",region,financial_year_id,client_status_id)"
-                            + " select ? || i::text,'Mwanza',1,1 from generate_series(1,1001) i",
+                            + " select ? || i::text,'Mwanza',1,1 from generate_series(1,5001) i",
                     prefix);
         }
         var web = browser();
         for (String family : List.of("saccos", "amcos")) {
-            for (String kind : List.of("/export.csv")) {
+            for (String kind : List.of("/export.xlsx")) {
                 var response =
                         web.send(
                                 request(
@@ -545,6 +599,12 @@ class SaccosImportIntegrationTests {
                                 .orElse("")
                                 .contains("text/html"));
                 assertTrue(response.headers().firstValue("content-disposition").isEmpty());
+                assertTrue(response.body().contains("More than 5,000 clients match"));
+                var print = web.send(request("/clients/" + family + "/print?search=" + prefix + "&financialYearId=1")
+                        .GET().build(), HttpResponse.BodyHandlers.ofString());
+                assertEquals(400, print.statusCode());
+                assertTrue(print.body().contains("data-client-print-issue"));
+                assertTrue(print.body().contains("More than 5,000 clients match"));
                 assertFalse(response.body().contains("Saccos Name,Entry Date"));
             }
         }
@@ -567,17 +627,17 @@ class SaccosImportIntegrationTests {
                 download.headers()
                         .firstValue("location")
                         .orElseThrow()
-                        .endsWith("/clients/saccos/export.csv?financialYearId=1"));
+                        .endsWith("/clients/saccos/export.xlsx?financialYearId=1"));
     }
 
     @Test
-    void importedFormulaTextRemainsLiteralInEveryClientCsvWithoutChangingStoredNames()
+    void importedFormulaTextRemainsLiteralInClientWorkbooks()
             throws Exception {
         String name = "=1+1";
         var token = stage(HEADER + row(name));
-        assertTrue(imports.commit(token));
+        assertTrue(imports.commit("saccos",token));
         long id =
-                imports.preview(token, new RegisterQuery()).records().rows().getFirst().clientId();
+                imports.preview("saccos",token, new RegisterQuery()).records().rows().getFirst().clientId();
         assertEquals(
                 name,
                 db.queryForObject("select saccos_name from saccos where id=?", String.class, id));
@@ -587,7 +647,7 @@ class SaccosImportIntegrationTests {
                 name);
         var web = browser();
         for (String family : List.of("saccos", "amcos"))
-            for (String kind : List.of("/export.csv")) {
+            for (String kind : List.of("/export.xlsx")) {
                 var response =
                         web.send(
                                 request(
@@ -597,10 +657,14 @@ class SaccosImportIntegrationTests {
                                                         + "?financialYearId=1&search=%3D1%2B1")
                                         .GET()
                                         .build(),
-                                HttpResponse.BodyHandlers.ofString());
+                                HttpResponse.BodyHandlers.ofByteArray());
                 assertEquals(200, response.statusCode());
-                assertTrue(response.body().contains("\"'=1+1\""), family + kind);
-                assertFalse(response.body().contains("\"=1+1\""));
+                try (var book = new org.apache.poi.xssf.usermodel.XSSFWorkbook(
+                        new java.io.ByteArrayInputStream(response.body()))) {
+                    var cell = book.getSheetAt(0).getRow(1).getCell(0);
+                    assertEquals(org.apache.poi.ss.usermodel.CellType.STRING, cell.getCellType());
+                    assertEquals(name, cell.getStringCellValue(), family);
+                }
             }
     }
 
@@ -661,9 +725,9 @@ class SaccosImportIntegrationTests {
                 .append(
                         "\r\n"
                                 + "Content-Disposition: form-data; name=\"file\";"
-                                + " filename=\"clients.csv\"\r\n"
-                                + "Content-Type: text/csv\r\n\r\n")
-                .append(csv)
+                                + " filename=\"clients.xlsx\"\r\n"
+                                + "Content-Type: application/vnd.openxmlformats-officedocument.spreadsheetml.sheet\r\n\r\n")
+                .append("__WORKBOOK_BYTES__")
                 .append("\r\n--")
                 .append(boundary)
                 .append("--\r\n");
@@ -671,11 +735,12 @@ class SaccosImportIntegrationTests {
                 request("/clients/saccos/import")
                         .header("Content-Type", "multipart/form-data; boundary=" + boundary)
                         .POST(
-                                HttpRequest.BodyPublishers.ofString(
-                                        body.toString(), StandardCharsets.UTF_8))
+                                HttpRequest.BodyPublishers.ofByteArray(multipartBytes(body.toString(),csv)))
                         .build(),
                 HttpResponse.BodyHandlers.ofString());
     }
+
+    byte[] multipartBytes(String envelope,String csv) throws Exception {var parts=envelope.split("__WORKBOOK_BYTES__",-1);var out=new java.io.ByteArrayOutputStream();out.write(parts[0].getBytes(StandardCharsets.UTF_8));out.write(ExcelTestWorkbooks.fromCsv(csv));out.write(parts[1].getBytes(StandardCharsets.UTF_8));return out.toByteArray();}
 
     @Test
     void nativeMultipartPreviewCommitCsrfAndLocalizedViewsUseTheRetainedPayload() throws Exception {
@@ -686,12 +751,13 @@ class SaccosImportIntegrationTests {
                         request("/clients/saccos/import?lang=sw").GET().build(),
                         HttpResponse.BodyHandlers.ofString());
         assertEquals(200, page.statusCode());
-        assertTrue(page.body().contains("Kiolezo cha CSV"));
+        assertTrue(page.body().contains("Kiolezo cha Excel"));
         String csrf = value(page.body(), "_csrf"), key = value(page.body(), "requestKey");
         assertEquals(403, upload(web, null, key, HEADER + row("Native Client")).statusCode());
-        var invalid = upload(web, csrf, key, HEADER + row("Native Client").replace("100.11", "-1"));
+        var invalid = upload(web, csrf, key, HEADER + row("Native Client").replace(",101,", ",-1,"));
         assertEquals(422, invalid.statusCode());
-        assertTrue(invalid.body().contains("Amount"));
+        assertTrue(invalid.body().toLowerCase(Locale.ROOT).contains("members"));
+        assertTrue(invalid.body().contains("id=\"importFileError\""));
         assertEquals(before, count("saccos"));
         var uploaded = upload(web, csrf, key, HEADER + row("Native Client"));
         assertEquals(302, uploaded.statusCode());
@@ -701,7 +767,7 @@ class SaccosImportIntegrationTests {
                 web.send(request(destination).GET().build(), HttpResponse.BodyHandlers.ofString());
         assertEquals(200, preview.statusCode());
         assertTrue(preview.body().contains("Native Client"));
-        assertTrue(preview.body().contains("100.11"));
+        assertTrue(preview.body().contains("Reviewed contact"));
         assertEquals(before, count("saccos"));
         assertEquals(
                 403,
@@ -727,16 +793,16 @@ class SaccosImportIntegrationTests {
         assertEquals(302, committed.statusCode());
         assertEquals(before + 1, count("saccos"));
         var token = UUID.fromString(location.substring(location.lastIndexOf('/') + 1));
-        var result = imports.preview(token, new RegisterQuery());
-        assertEquals(new BigDecimal("100.11"), result.paid());
+        var result = imports.preview("saccos",token, new RegisterQuery());
+        assertEquals(0, result.paid().signum());
         var downloaded =
                 web.send(
-                        request("/clients/saccos/import/template.csv").GET().build(),
+                        request("/clients/saccos/import/template.xlsx").GET().build(),
                         HttpResponse.BodyHandlers.ofString());
         assertEquals(200, downloaded.statusCode());
         assertTrue(
                 downloaded.headers().firstValue("cache-control").orElse("").contains("no-store"));
-        assertTrue(downloaded.body().contains("financial_year,payment_status"));
+        assertTrue(downloaded.headers().firstValue("content-type").orElse("").contains("spreadsheetml"));
         Files.createDirectories(Path.of(".verification"));
         Files.writeString(Path.of(".verification/csv-import-schema.txt"), SCHEMA);
     }

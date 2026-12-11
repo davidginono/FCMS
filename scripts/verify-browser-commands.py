@@ -30,7 +30,7 @@ with sync_playwright() as p:
     page.locator('[name=email]').fill(os.environ['FCMS_UI_EMAIL'])
     page.locator('[name=password]').fill(os.environ['FCMS_UI_PASSWORD'])
     page.locator('button[type=submit]').click()
-    page.wait_for_url('**/dashboard')
+    page.wait_for_url(lambda url: url.split('?')[0].endswith(('/overview', '/admin/users')))
     for lang in ['en', 'sw']:
         for category in ['saccos', 'amcos', 'unions', 'microfinance', 'others']:
             response = page.goto(args.base_url + '/clients/' + category + '/new?lang=' + lang)

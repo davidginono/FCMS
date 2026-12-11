@@ -20,3 +20,5 @@ Verification on 17 November 2026:
 - Browser checks cover keyboard tab switching, Back/Forward, retained view settings, local error/retry, trial search/export context, dated account drilling, English/Kiswahili navigation and responsive widths of 320, 375, 768, 1024, 1440 and 2560 pixels. Controls fit the viewport; horizontal scrolling remains inside the paper canvas. The spinner sits 24 pixels below the report-region edge while the tabs and title stay visible. Network and viewport test overrides were reset.
 
 The local preview runs at `http://127.0.0.1:8093`. Ignored verification artifacts and retained prior runtime files are under `.verification/report-workspace-20261117/`. Rollback uses the previous application artifact; no database rollback is required. These functional checks do not establish a throughput or capacity result.
+
+Client fee reports are a separate authorized Reports destination using client-owned read services. Their annual, single-fee and cloud populations and the preview column contract for both PDF and CSV are documented in [dashboard and fee parity](dashboard-fee-parity.md).

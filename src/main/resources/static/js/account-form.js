@@ -14,7 +14,8 @@
             const option = parent.selectedOptions[0], posting = option?.dataset.depth === '3';
             normal.disabled = !posting;
             if ((changed || !posting) && option?.dataset.normalBalance) normal.value = option.dataset.normalBalance;
-            cash.disabled = !posting || option.dataset.classification !== 'ASSET';
+            cash.disabled = !posting || option.dataset.classification !== 'ASSET' || (/^\d{6}\b/.test(option.textContent.trim()) && !option.textContent.trim().startsWith('111000'));
+            if (posting && option.textContent.trim().startsWith('111000')) cash.checked = true;
             if (cash.disabled) cash.checked = false;
             window.refreshEnhancedSelects?.();
         };

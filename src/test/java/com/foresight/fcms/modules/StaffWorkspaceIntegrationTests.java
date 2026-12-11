@@ -4,7 +4,7 @@ import static org.junit.jupiter.api.Assertions.*;
 
 import com.foresight.fcms.auth.UserAccountDetailsService;
 import com.foresight.fcms.auth.service.AccessService;
-import com.foresight.fcms.dashboard.DashboardService;
+import com.foresight.fcms.overview.OverviewService;
 import com.foresight.fcms.finance.expense.dto.*;
 import com.foresight.fcms.finance.expense.service.*;
 import com.foresight.fcms.shared.dto.RegisterQuery;
@@ -59,7 +59,7 @@ class StaffWorkspaceIntegrationTests {
     @Autowired WorkService work;
     @Autowired ExpenseService expenses;
     @Autowired ExpenseCategoryService categories;
-    @Autowired DashboardService dashboard;
+    @Autowired OverviewService overview;
     @Autowired PasswordEncoder passwords;
     @org.springframework.beans.factory.annotation.Value("${local.server.port}") int port;
 
@@ -74,8 +74,8 @@ class StaffWorkspaceIntegrationTests {
 
     long user(String email, int role) {
         return db.queryForObject("insert into users(first_name,last_name,email,password,status_id,role_id)"
-                        + " values ('Workspace','Synthetic',?,?,1,?) returning id", Long.class,
-                email, passwords.encode(PASSWORD), role);
+                        + " values ('Workspace',?,?,?,1,?) returning id", Long.class,
+                email.substring(0, email.indexOf('@')), email, passwords.encode(PASSWORD), role);
     }
 
     WorkForm form(String subject) {
@@ -140,19 +140,23 @@ class StaffWorkspaceIntegrationTests {
     }
 
     @Test
-    void listsDetailsCountsAndExportsAreStrictlyOwnerScoped() {
+    void personalReportsIncludeGroupMembershipAndKeepUnrelatedRecordsPrivate() {
         actor(STAFF);
         for (var kind : WorkKind.values()) {
             var q = new RegisterQuery();
-            assertEquals(List.of(own.get(kind)), work.list(kind, q).rows().stream().map(r -> r.id()).toList());
-            assertEquals(1, work.count(kind));
+            var expected = kind == WorkKind.REPORT ? Set.of(own.get(kind), group) : Set.of(own.get(kind));
+            assertEquals(expected, Set.copyOf(work.list(kind, q).rows().stream().map(r -> r.id()).toList()));
             assertEquals(own.get(kind).longValue(), work.find(kind, own.get(kind)).id());
             assertThrows(IllegalArgumentException.class, () -> work.find(kind, foreign.get(kind)));
-            assertTrue(work.report(kind, q).stream().allMatch(r -> r.ownerId() == staff));
+            assertTrue(work.report(kind, q).stream().allMatch(r -> kind == WorkKind.REPORT
+                    ? r.activityStaff().equals(staffName(staff)) : r.ownerId() == staff));
             q.setOwnerId(other);
-            assertTrue(work.list(kind, q).rows().isEmpty());
+            var filtered = work.list(kind, q).rows();
+            assertEquals(kind == WorkKind.REPORT ? List.of(group) : List.of(),
+                    filtered.stream().map(r -> r.id()).toList());
         }
-        assertThrows(IllegalArgumentException.class, () -> work.find(WorkKind.REPORT, group));
+        assertEquals(group, work.find(WorkKind.REPORT, group).id());
+        assertFalse(work.details(WorkKind.REPORT, group).commands().prepare());
         assertEquals(1, categories.ownCount());
         assertEquals(ownExpense, expenses.find(ownExpense).id());
         assertThrows(IllegalArgumentException.class, () -> expenses.find(otherExpense));
@@ -163,17 +167,11 @@ class StaffWorkspaceIntegrationTests {
         q.setOwnerId(other);
         assertTrue(expenses.list(q).rows().isEmpty());
         assertEquals(new BigDecimal("0"), categories.total(q));
-        var view = dashboard.overview(Long.MAX_VALUE);
-        assertEquals(2, view.work().size());
-        assertTrue(view.work().stream().allMatch(m -> m.value() == 1));
-        assertTrue(view.years().isEmpty());
-        assertTrue(view.money().isEmpty());
-        assertTrue(view.portfolios().isEmpty());
-        assertThrows(AccessDeniedException.class, () -> dashboard.adminOverview(null));
+        assertEquals("/overview", overview.home());
         actor(ADMIN);
         for (var kind : WorkKind.values()) assertEquals(foreign.get(kind).longValue(), work.find(kind, foreign.get(kind)).id());
         assertEquals(otherExpense, expenses.find(otherExpense).id());
-        assertThrows(AccessDeniedException.class, () -> dashboard.staffOverview());
+        assertEquals("/overview", overview.home());
     }
 
     @Test
@@ -204,10 +202,10 @@ class StaffWorkspaceIntegrationTests {
 
     @Test
     void nativeLoginNavigationAndAdministrativeUrlsRespectWorkspaceAndLocalization() throws Exception {
-        var staffWeb = login(STAFF, "/staff/dashboard");
-        var adminWeb = login(ADMIN, "/dashboard");
+        var staffWeb = login(STAFF, "/overview");
+        var adminWeb = login(ADMIN, "/overview");
         for (String lang : List.of("en", "sw")) {
-            var page = get(staffWeb, "/staff/dashboard?lang=" + lang);
+            var page = get(staffWeb, "/overview?lang=" + lang);
             assertEquals(200, page.statusCode());
             String html = page.body();
             String nav = html.substring(html.indexOf("<aside id=\"fcms-sidebar\""), html.indexOf("</aside>"));
@@ -218,7 +216,7 @@ class StaffWorkspaceIntegrationTests {
             assertFalse(nav.contains("/admin/users"));
             assertFalse(html.contains("dashboard-year-form"));
             assertFalse(html.contains("data-dashboard-client="));
-            assertTrue(html.contains(lang.equals("en") ? "My dashboard" : "Dashibodi yangu"));
+            assertTrue(html.contains(lang.equals("en") ? "Overview" : "Muhtasari"));
         }
         for (String path : List.of("/admin/dashboard", "/admin/users", "/accounting/accounts",
                 "/accounting/statements?type=income", "/clients/saccos", "/sales/invoices",
@@ -227,12 +225,23 @@ class StaffWorkspaceIntegrationTests {
             assertEquals(403, get(staffWeb, path).statusCode(), path);
         assertEquals(403, get(adminWeb, "/staff/dashboard").statusCode());
         assertEquals(302, get(adminWeb, "/admin/dashboard").statusCode());
+        long adminId = db.queryForObject("select id from users where email=?", Long.class, ADMIN);
+        var permissionsForm = get(adminWeb, "/admin/users/" + adminId + "/edit?lang=en");
+        assertEquals(200, permissionsForm.statusCode());
+        assertTrue(permissionsForm.body().contains("data-resource-table=\"user-permissions\""));
+        assertTrue(permissionsForm.body().contains("data-access-search"));
+        assertTrue(permissionsForm.body().contains("Search permission claims"));
+        assertTrue(permissionsForm.body().contains("value=\"accounting.read\" data-role-permission"));
+        assertTrue(permissionsForm.body().contains("value=\"leave.read.all\" data-role-permission"));
+        assertEquals(410, get(adminWeb, "/accounting/service-reports").statusCode());
+        assertEquals(410, get(adminWeb, "/accounting/service-reports/print.pdf").statusCode());
         assertEquals(200, get(staffWeb, "/account").statusCode());
         for (var kind : WorkKind.values()) {
             var register = get(staffWeb, kind.getRoute());
             assertEquals(200, register.statusCode());
             assertTrue(register.body().contains("OWN-" + kind));
-            assertFalse(register.body().contains("PRIVATE-"));
+            assertFalse(register.body().contains("PRIVATE-" + kind));
+            if (kind == WorkKind.REPORT) assertTrue(register.body().contains("PRIVATE-GROUP"));
             assertEquals(200, get(staffWeb, kind.getRoute() + "/" + own.get(kind)).statusCode());
             assertEquals(400, get(staffWeb, kind.getRoute() + "/" + foreign.get(kind)).statusCode());
             assertEquals(200, get(staffWeb, kind.getRoute() + "/new").statusCode());
@@ -245,6 +254,64 @@ class StaffWorkspaceIntegrationTests {
                         + "/actions/submit")).POST(HttpRequest.BodyPublishers.ofString("version=0")).build(),
                 HttpResponse.BodyHandlers.ofString());
         assertEquals(403, noCsrf.statusCode());
+    }
+
+    @Test
+    void staffCanEnterOneDayGroupWorkForAnAmcosClientAndReviewersCanFilterIt() throws Exception {
+        long amcos = db.queryForObject("insert into amcos(client_name,region,financial_year_id,client_status_id)"
+                + " values ('Synthetic AMCOS Activity Client','Synthetic',1,2) returning id", Long.class);
+        String clientKey = "amcos:" + amcos;
+        var staffWeb = login(STAFF, "/overview");
+        var form = get(staffWeb, "/staff-reports/new?lang=en");
+        assertEquals(200, form.statusCode());
+        assertTrue(form.body().contains("name=\"activityDate\""));
+        assertTrue(form.body().contains("/lookups/activity-clients"));
+        var directory = get(staffWeb, "/lookups/activity-clients?search=Synthetic%20AMCOS%20Activity");
+        assertEquals(200, directory.statusCode());
+        assertTrue(directory.body().contains(clientKey));
+        String subject = "Daily-amcos-" + UUID.randomUUID();
+        var fields = new HashMap<String, String>();
+        fields.put("_csrf", field(form.body(), "_csrf"));
+        fields.put("requestKey", field(form.body(), "requestKey"));
+        fields.put("subject", subject);
+        fields.put("description", "Installed a synthetic reporting module");
+        fields.put("activityDate", "2026-11-20");
+        fields.put("workType", "GROUP");
+        fields.put("participants", Long.toString(other));
+        fields.put("outcome", "COMPLETED");
+        fields.put("clientKey", "amcos:99999999");
+        var invalid = post(staffWeb, "/staff-reports", fields);
+        assertEquals(200, invalid.statusCode());
+        assertTrue(invalid.body().contains(subject));
+        assertTrue(invalid.body().contains("clientKey.errors"));
+        fields.put("clientKey", clientKey);
+        fields.put("_csrf", field(invalid.body(), "_csrf"));
+        var posted = post(staffWeb, "/staff-reports", fields);
+        assertEquals(302, posted.statusCode());
+        String destination = URI.create(posted.headers().firstValue("location").orElseThrow()).getRawPath()
+                + "?" + URI.create(posted.headers().firstValue("location").orElseThrow()).getRawQuery();
+        var succeeded = get(staffWeb, destination);
+        assertTrue(succeeded.body().contains("data-resource-notice"));
+        assertFalse(get(staffWeb, destination).body().contains("data-resource-notice"));
+        assertFalse(get(staffWeb, "/staff-reports?created=999").body().contains("data-resource-notice"));
+
+        var q = new com.foresight.fcms.workforce.dto.WorkQuery();
+        q.setSearch(subject);
+        q.setClientKey(clientKey);
+        actor(OTHER);
+        var row = work.list(WorkKind.REPORT, q).rows().getFirst();
+        assertEquals("Synthetic AMCOS Activity Client", row.client());
+        assertEquals(clientKey, row.reportClientKey());
+        assertEquals(java.time.LocalDate.of(2026, 11, 20), row.startAt().toLocalDate());
+        assertEquals(row.startAt().toLocalDate(), row.endAt().toLocalDate());
+        assertEquals(List.of(staffName(other)), work.report(WorkKind.REPORT, q).stream().map(r -> r.activityStaff()).toList());
+        actor(ADMIN);
+        assertEquals(Set.of(staffName(staff), staffName(other)), Set.copyOf(
+                work.report(WorkKind.REPORT, q).stream().map(r -> r.activityStaff()).toList()));
+        q.setOwnerId(other);
+        assertEquals(List.of(staffName(other)), work.report(WorkKind.REPORT, q).stream().map(r -> r.activityStaff()).toList());
+        db.update("delete from work_participants where work_id=?", row.id());
+        db.update("delete from work_items where id=?", row.id());
     }
 
     @Test
@@ -267,7 +334,7 @@ class StaffWorkspaceIntegrationTests {
         db.update("insert into user_claims(user_id,claim) values (?,'workspace.admin')", other);
         try {
             actor(OTHER);
-            web = login(OTHER, "/dashboard");
+            web = login(OTHER, "/overview");
             assertTrue(access.current().has("workspace.admin"));
             assertFalse(access.current().has("iam.user.manage"));
             assertThrows(AccessDeniedException.class, () -> access.require("accounting.read"));
@@ -279,15 +346,15 @@ class StaffWorkspaceIntegrationTests {
         assertEquals(403, get(web, "/admin/dashboard").statusCode());
         assertEquals(302,get(web, "/dashboard").statusCode());
         assertEquals(403,get(web,"/staff/dashboard").statusCode(),"Workspace changes require refreshed login authorities");
-        assertTrue(get(login(OTHER,"/staff/dashboard"), "/staff/dashboard").body().contains("data-staff-workspace"));
+        assertTrue(get(login(OTHER, "/overview"), "/overview").body().contains("data-staff-workspace"));
         db.update("update users set status_id=2 where id=?", other);
         try { assertThrows(AccessDeniedException.class, access::current); }
         finally { db.update("update users set status_id=1 where id=?", other); }
     }
 
     @Test
-    void downloadedPdfsExcludeOtherOwnersAndGroupParticipants() throws Exception {
-        var web = login(STAFF, "/staff/dashboard");
+    void downloadedPdfsIncludePersonalGroupWorkAndExcludeUnrelatedActivities() throws Exception {
+        var web = login(STAFF, "/overview");
         for (String route : List.of("/tasks", "/leaves", "/staff-reports")) {
             var response = web.send(HttpRequest.newBuilder(uri(route + "/print.pdf")).GET().build(),
                     HttpResponse.BodyHandlers.ofByteArray());
@@ -299,7 +366,8 @@ class StaffWorkspaceIntegrationTests {
                     text.append(new com.lowagie.text.pdf.parser.PdfTextExtractor(reader).getTextFromPage(p));
             }
             assertTrue(text.toString().contains("OWN-"), route);
-            assertFalse(text.toString().contains("PRIVATE-"), route);
+            assertFalse(text.toString().contains("PRIVATE-REPORT"), route);
+            assertEquals(route.equals("/staff-reports"), text.toString().contains("PRIVATE-GROUP"), route);
         }
     }
 
@@ -307,8 +375,8 @@ class StaffWorkspaceIntegrationTests {
     void nativeStaffFormsCreateAndSubmitLeavesAndReportsWithCsrfAndIdempotency() throws Exception {
         String email = "workspace-native@test.invalid";
         long id = user(email, 2);
-        var web = login(email, "/staff/dashboard");
-        var otherWeb = login(OTHER, "/staff/dashboard");
+        var web = login(email, "/overview");
+        var otherWeb = login(OTHER, "/overview");
         for (String route : List.of("/leaves", "/staff-reports")) {
             String html = get(web, route + "/new").body();
             var fields = new LinkedHashMap<String, String>();
@@ -330,9 +398,16 @@ class StaffWorkspaceIntegrationTests {
             var created = post(web, route, fields);
             assertEquals(302, created.statusCode(), route);
             String location = created.headers().firstValue("Location").orElseThrow();
-            String path = URI.create(location).getPath();
-            assertEquals(location, post(web, route, fields).headers().firstValue("Location").orElseThrow());
-            long record = Long.parseLong(path.substring(path.lastIndexOf('/') + 1));
+            assertEquals(route, URI.create(location).getPath());
+            String replayLocation = post(web, route, fields).headers().firstValue("Location").orElseThrow();
+            assertEquals(route, URI.create(replayLocation).getPath());
+            assertNotEquals(URI.create(location).getQuery(), URI.create(replayLocation).getQuery());
+            assertTrue(URI.create(location).getQuery().startsWith("_notice="));
+            long record = db.queryForObject("select id from work_items where owner_id=? and request_key=?::uuid",
+                    Long.class, id, fields.get("requestKey"));
+            assertEquals(1, db.queryForObject("select count(*) from work_items where owner_id=? and request_key=?::uuid",
+                    Integer.class, id, fields.get("requestKey")));
+            String path = route + "/" + record;
             assertEquals(id, db.queryForObject(route.equals("/finance/expenses")
                     ? "select user_id from expenses where id=?" : "select owner_id from work_items where id=?",
                     Long.class, record));
@@ -345,6 +420,10 @@ class StaffWorkspaceIntegrationTests {
         var page = get(web, "/account");
         assertEquals(302, post(web, "/logout", Map.of("_csrf", field(page.body(), "_csrf"))).statusCode());
         assertEquals(302, get(web, "/staff/dashboard").statusCode());
+    }
+
+    private String staffName(long id) {
+        return db.queryForObject("select first_name || ' ' || last_name from users where id=?", String.class, id);
     }
 
     String field(String html, String name) {

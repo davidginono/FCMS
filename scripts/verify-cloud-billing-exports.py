@@ -15,7 +15,7 @@ for _ in range(40):
 else:raise AssertionError('Fixture readiness timeout')
 with sync_playwright() as p:
  browser=p.chromium.launch(executable_path='/usr/bin/chromium',headless=True,args=['--no-sandbox']);page=browser.new_page(viewport={'width':1440,'height':960});page.on('pageerror',lambda e:errors.append(str(e)))
- page.goto(base+'/login');page.locator('[name=email]').fill(os.environ['FCMS_UI_EMAIL']);page.locator('[name=password]').fill(os.environ['FCMS_UI_PASSWORD']);page.locator('button[type=submit]').click();page.wait_for_url('**/dashboard')
+ page.goto(base+'/login');page.locator('[name=email]').fill(os.environ['FCMS_UI_EMAIL']);page.locator('[name=password]').fill(os.environ['FCMS_UI_PASSWORD']);page.locator('button[type=submit]').click();page.wait_for_url(lambda url: url.split('?')[0].endswith(('/overview', '/admin/users')))
  for lang in ['en','sw']:
   for state in ['','PAID','UNPAID','EMPTY']:
    path='/finance/cloud-backup/billing?year=2026&lang='+lang+('&search=absent-synthetic-billing' if state=='EMPTY' else '&status='+state)

@@ -1,0 +1,4 @@
+<%@ page pageEncoding="UTF-8" %>
+<form:errors path="" cssClass="fcms-alert" element="div" role="alert" tabindex="-1"/>
+<form:errors path="revision" cssClass="fcms-error"/>
+<div class="fcms-form-actions"><a class="app-btn btn-neutral" href="<c:url value='${cancelUrl}'/>"><spring:message code="common.cancel"/></a><button type="submit" class="app-btn btn-launch"><spring:message code="common.save"/></button></div>

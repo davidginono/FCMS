@@ -46,7 +46,7 @@ public class TransactionConfigurationController {
 
     @InitBinder("activityForm")
     public void bindActivity(WebDataBinder b) {
-        b.setAllowedFields("code", "name", "description", "version", "requestKey");
+        b.setAllowedFields("code", "name", "description", "version", "requestKey", "clientMode", "receivableAccountId");
     }
 
     @InitBinder("transactionForm")
@@ -58,7 +58,6 @@ public class TransactionConfigurationController {
                 "description",
                                 "rules[*].component", "rules[*].debitAccountId", "rules[*].creditAccountId",
                 "voucherKind",
-                "cashFlow",
                 "policyReference",
                 "requestKey");
     }
@@ -70,7 +69,6 @@ public class TransactionConfigurationController {
                 "version",
                 "rules[*].component", "rules[*].debitAccountId", "rules[*].creditAccountId",
                 "voucherKind",
-                "cashFlow",
                 "policyReference",
                 "requestKey");
     }
@@ -109,7 +107,25 @@ public class TransactionConfigurationController {
         return "accounting/config/activities";
     }
 
+    @GetMapping("/activities/receivable-accounts")
+    @ResponseBody
+    @PreAuthorize("hasAuthority('accounting.setup')")
+    public com.foresight.fcms.shared.dto.ChoicePage<ActivityTransactionService.Choice> receivableAccounts(
+            @RequestParam(defaultValue="") String search, @RequestParam(defaultValue="0") int page) {
+        return configuration.receivableChoices(search,page);
+    }
+
+    private void activityAccounts(Model model) {
+        var actor = org.springframework.security.core.context.SecurityContextHolder.getContext().getAuthentication();
+        if (actor.getAuthorities().stream().noneMatch(a -> a.getAuthority().equals("accounting.setup"))) return;
+        model.addAttribute("receivableChoices",configuration.receivableChoices("",0).items());
+        if (model.getAttribute("activityForm") instanceof ActivityForm form && form.getReceivableAccountId() != null) {
+            model.addAttribute("selectedReceivable",accounts.selected(List.of(form.getReceivableAccountId())).stream().findFirst().orElse(null));
+        }
+    }
+
     private void activityList(RegisterQuery q, Model m) {
+        activityAccounts(m);
         m.addAttribute("records", configuration.activities(q));
         listContext(m, "activities");
     }
@@ -124,7 +140,11 @@ public class TransactionConfigurationController {
     @GetMapping("/activities/{id}")
     public String activity(@PathVariable long id, Model m) {
         m.addAttribute("activity", configuration.activity(id));
-        m.addAttribute("breadcrumbCurrent", "config.activity");
+        var selected=(ActivityTransactionService.Activity)m.getAttribute("activity");
+        m.addAttribute("breadcrumbCurrentText",selected.name());
+        var related=configuration.transactions(new RegisterQuery(),id);
+        m.addAttribute("activityTransactions",related.rows());
+        m.addAttribute("configuredPairs",configuration.configuredPairs(related.rows().stream().map(ActivityTransactionService.Transaction::id).toList()));
         return "accounting/config/activity-detail";
     }
 
@@ -136,10 +156,13 @@ public class TransactionConfigurationController {
         f.setCode(a.code());
         f.setName(a.name());
         f.setDescription(a.description());
+        f.setClientMode(a.clientMode());
+        f.setReceivableAccountId(a.receivableAccountId());
         f.setVersion(a.version());
         m.addAttribute("activityForm", f);
         m.addAttribute("activity", a);
-        m.addAttribute("breadcrumbCurrent", "config.activity.edit");
+        m.addAttribute("breadcrumbCurrent", "config.activity.edit");var breadcrumbActivity=(ActivityTransactionService.Activity)m.getAttribute("activity");m.addAttribute("breadcrumbRecordUrl","/accounting/config/activities/"+id);m.addAttribute("breadcrumbRecordName",breadcrumbActivity.name());
+        activityAccounts(m);
         return "accounting/config/activity-edit";
     }
 
@@ -163,6 +186,7 @@ public class TransactionConfigurationController {
             }
         m.addAttribute("activity", configuration.activity(id));
         m.addAttribute("breadcrumbCurrent", "config.activity.edit");
+        activityAccounts(m);
         return "accounting/config/activity-edit";
     }
 
@@ -219,6 +243,7 @@ public class TransactionConfigurationController {
             Model m, RedirectAttributes redirect) {
         if (!b.hasErrors())
             try {
+                f.setCashFlow(templates.cashFlowForRules(f));
                 long saved = configuration.createTransaction(f);
                 return ResourceFeedback.success(redirect, "/accounting/config/transactions" + (f.getActivityId() == null ? "" : "?activityId=" + f.getActivityId()), "feedback.transactionCreated", "/accounting/config/transactions/" + saved);
             } catch (IllegalArgumentException e) {
@@ -233,7 +258,15 @@ public class TransactionConfigurationController {
     }
 
     private void transactionList(RegisterQuery q, Long activity, Model m) {
-        m.addAttribute("records", configuration.transactions(q, activity));
+        var transactions=configuration.transactions(q,activity);
+        m.addAttribute("records",transactions);
+        m.addAttribute("configuredPairs",configuration.configuredPairs(transactions.rows().stream().map(ActivityTransactionService.Transaction::id).toList()));
+        if(activity!=null) {
+            var selected=configuration.activity(activity);
+            m.addAttribute("breadcrumbCategoryUrl","/accounting/config/activities");
+            m.addAttribute("breadcrumbCategoryLabel","config.activities");
+            m.addAttribute("breadcrumbCurrentText",selected.name());
+        }
         m.addAttribute("activityId", activity);
         listContext(m, "transactions");
         var choices = new LinkedHashMap<Long, ActivityTransactionService.Choice>();
@@ -266,7 +299,7 @@ public class TransactionConfigurationController {
 
     private void accountOptions(PostingMappingForm f, Model m) {
         var choices = new LinkedHashMap<Long, AccountingService.Choice>();
-        accounts.choices("", 0, true).items().forEach(c -> choices.put(c.id(), c));
+        accounts.choices("", 0, false,"TEMPLATE").items().forEach(c -> choices.put(c.id(), c));
         accounts.selected(
                         f.getRules().stream().flatMap(r->java.util.stream.Stream.of(r.getDebitAccountId(),r.getCreditAccountId()))
                                 .filter(Objects::nonNull)
@@ -276,7 +309,7 @@ public class TransactionConfigurationController {
         m.addAttribute("accounts", choices.values());
     }
 
-    @GetMapping("/transactions/{id}")
+    @GetMapping("/transactions/{id:[0-9]+}")
     public String transaction(
             @PathVariable long id,
             @RequestParam(required = false) Long review,
@@ -294,11 +327,11 @@ public class TransactionConfigurationController {
         m.addAttribute("baseUrl", "/accounting/config/transactions/" + id);
         m.addAttribute("resourceKey", "gl-template-approvals");
         m.addAttribute("hideDateFilters", true);
-        m.addAttribute("breadcrumbCurrent", "config.transaction.details");
+        m.addAttribute("breadcrumbCurrentText",detail.transaction().name());
         return "accounting/config/transaction-detail";
     }
 
-    @GetMapping("/transactions/{id}/template")
+    @GetMapping("/transactions/{id:[0-9]+}/template")
     @PreAuthorize("hasAuthority('accounting.setup')")
     public String template(@PathVariable long id, Model m) {
         var detail = configuration.detail(id, null, new RegisterQuery());
@@ -318,7 +351,7 @@ public class TransactionConfigurationController {
         return "accounting/config/template-edit";
     }
 
-    @PostMapping("/transactions/{id}/template")
+    @PostMapping("/transactions/{id:[0-9]+}/template")
     @PreAuthorize("hasAuthority('accounting.setup')")
     public String template(
             @PathVariable long id,
@@ -327,6 +360,7 @@ public class TransactionConfigurationController {
             Model m, RedirectAttributes redirect) {
         if (!b.hasErrors())
             try {
+                f.setCashFlow(templates.cashFlowForRules(f));
                 return ResourceFeedback.success(redirect, "/accounting/config/transactions/"
                         + id
                         + "?review="
@@ -344,12 +378,12 @@ public class TransactionConfigurationController {
 
     private void templateContext(long id, PostingMappingForm f, Model m) {
         if(f.getRules().isEmpty())f.getRules().add(new PostingMappingForm.RuleForm());
-        m.addAttribute("transaction", configuration.transaction(id));
+        var transaction=configuration.transaction(id);m.addAttribute("transaction",transaction);m.addAttribute("breadcrumbRecordUrl","/accounting/config/transactions/"+id);m.addAttribute("breadcrumbRecordName",transaction.name());
         m.addAttribute("breadcrumbCurrent", "config.template.edit");
         accountOptions(f, m);
     }
 
-    @PostMapping("/transactions/{id}/templates/{template}/actions/{action}")
+    @PostMapping("/transactions/{id:[0-9]+}/templates/{template}/actions/{action}")
     public String review(
             @PathVariable long id,
             @PathVariable long template,
@@ -373,7 +407,7 @@ public class TransactionConfigurationController {
         return transaction(id, template, q, m);
     }
 
-    @PostMapping("/transactions/{id}/state")
+    @PostMapping("/transactions/{id:[0-9]+}/state")
     @PreAuthorize("hasAuthority('accounting.setup')")
     public String transactionState(
             @PathVariable long id,

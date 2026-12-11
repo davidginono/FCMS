@@ -198,6 +198,16 @@
         region.addEventListener('resource-table:reset',reset);
         region.addEventListener('resource-table:updated',() => {reset();visibility();});
         const lifetime = new AbortController();
+        const fitCanvas = () => {
+            const canvas=region.querySelector('.erp-table-scroll');
+            if(!canvas)return;
+            const top=canvas.getBoundingClientRect().top+window.scrollY;
+            region.style.setProperty('--coa-canvas-floor',Math.max(180,window.innerHeight-top-20)+'px');
+        };
+        window.addEventListener('resize',fitCanvas,{signal:lifetime.signal});
+        region.addEventListener('resource-table:updated',fitCanvas);
+        if(window.ResizeObserver){const sizing=new ResizeObserver(fitCanvas);sizing.observe(filters);lifetime.signal.addEventListener('abort',()=>sizing.disconnect(),{once:true});}
+        fitCanvas();
         window.addEventListener('pagehide',discardBranches,{signal:lifetime.signal});
         window.addEventListener('pageshow',discardBranches,{signal:lifetime.signal});
         const observer = new MutationObserver(() => {if (!region.isConnected) {abort();lifetime.abort();observer.disconnect();}});

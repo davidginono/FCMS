@@ -209,10 +209,14 @@ class ClientExportEdgeTests {
                                 new PdfTextExtractor(reader)
                                         .getTextFromPage(page)
                                         .replaceAll("\\s+", "");
-                        assertTrue(
-                                pageText.contains(
-                                        stationery.label("Amount Paid").replaceAll("\\s+", "")),
+                        // The approved root SACCOS fee exports continue at the top margin
+                        // without headings; the other stationery repeats column headings.
+                        boolean plainContinuation = page > 1
+                                && Set.of("CLIENT_REVENUE", "CLIENT_SINGLE").contains(kind);
+                        assertEquals(!plainContinuation,
+                                pageText.contains(stationery.label("Amount Paid").replaceAll("\\s+", "")),
                                 kind + ":" + page);
+                        assertFalse(pageText.isBlank(), kind + ": empty continuation " + page);
                     }
                 }
                 var directory = Path.of(".verification/client-long-exports");

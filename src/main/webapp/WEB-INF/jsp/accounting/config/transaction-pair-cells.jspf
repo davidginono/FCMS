@@ -1,0 +1,8 @@
+<c:set var="pairs" value="${configuredPairs[row.id()]}"/>
+<td><c:if test="${not empty pairs}"><spring:message code="gl.kind.${pairs[0].voucherKind()}"/></c:if></td>
+<td><c:forEach items="${pairs}" var="pair"><div><c:if test="${fn:length(pairs) gt 1}"><spring:message code="voucher.component.${pair.component()}"/> </c:if>
+    <a class="resource-table-id-link" href="<c:url value='/accounting/accounts/${pair.debitId()}'/>"><c:out value="${pair.debit()}"/></a>
+</div></c:forEach></td>
+<td><c:forEach items="${pairs}" var="pair"><div><c:if test="${fn:length(pairs) gt 1}"><spring:message code="voucher.component.${pair.component()}"/> </c:if>
+    <a class="resource-table-id-link" href="<c:url value='/accounting/accounts/${pair.creditId()}'/>"><c:out value="${pair.credit()}"/></a>
+</div></c:forEach></td>

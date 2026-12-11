@@ -1,0 +1,11 @@
+<%@ page pageEncoding="UTF-8" %>
+<c:if test="${not empty fields}"><section class="erp-resource-section"><h2><spring:message code="catalog.fields"/></h2>
+<div class="fcms-section-body client-profile-fields">
+<c:forEach items="${fields}" var="field"><c:set var="binding" value="values[${field.id()}]"/>
+<div class="fcms-field"><label for="value-${field.id()}"><c:out value="${field.label(pageContext.response.locale)}"/><c:if test="${field.postingRole() ne 'DETAIL'}"> (TZS)</c:if></label>
+<c:choose><c:when test="${field.type() eq 'CHOICE' or field.type() eq 'BOOLEAN'}">
+<form:select path="${binding}" id="value-${field.id()}" required="${field.required() ? 'required' : null}"><form:option value=""/>
+<c:choose><c:when test="${field.type() eq 'CHOICE'}"><form:options items="${field.choices()}"/></c:when>
+<c:otherwise><form:option value="true"><spring:message code="catalog.true"/></form:option><form:option value="false"><spring:message code="catalog.false"/></form:option></c:otherwise></c:choose></form:select>
+</c:when><c:otherwise><form:input path="${binding}" id="value-${field.id()}" type="${field.type() eq 'DATE'?'date':(field.type() eq 'INTEGER' or field.type() eq 'DECIMAL'?'number':'text')}" step="${field.postingRole() ne 'DETAIL'?'0.01':field.type() eq 'DECIMAL'?'0.000001':'1'}" min="${field.postingRole() ne 'DETAIL'?'0.01':null}" maxlength="500" required="${field.required() ? 'required' : null}"/></c:otherwise></c:choose>
+<form:errors path="${binding}" cssClass="fcms-error"/></div></c:forEach></div></section></c:if>

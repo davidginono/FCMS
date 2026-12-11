@@ -32,12 +32,7 @@ public final class LegacyLedgerStationery {
                             false,
                             bytes.readAllBytes(),
                             null);
-            boolean portrait = source.kind().equals("CLOUD");
-            var document =
-                    new Document(
-                            portrait
-                                    ? new Rectangle(595.28f, 841.89f)
-                                    : new Rectangle(841.89f, 595.28f));
+            var document = new Document(new Rectangle(841.89f, 595.28f));
             var writer = PdfWriter.getInstance(document, out);
             document.addTitle(source.title());
             document.addCreator("FCMS");
@@ -83,16 +78,14 @@ public final class LegacyLedgerStationery {
                         public void onEndPage(PdfWriter w, Document d) {
                             ink = w.getDirectContent();
                             text(
-                                    source.kind().equals("CLOUD")
-                                            ? source.pageLabel() + " " + w.getPageNumber()
-                                            : source.printed(),
+                                    source.printed(),
                                     10,
                                     height - 15,
                                     width - 20,
                                     10,
                                     8,
                                     italic,
-                                    source.kind().equals("CLOUD") ? "C" : "R");
+                                    "R");
                         }
                     });
         }

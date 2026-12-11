@@ -426,6 +426,12 @@ public class OperationalReportPdfService {
             List<com.foresight.fcms.client.service.CloudBillingService.Billing> source,
             RegisterQuery query,
             Locale locale) {
+        return billing(Integer.toString(year), source, query, locale);
+    }
+
+    public byte[] billing(String year,
+            List<com.foresight.fcms.client.service.CloudBillingService.Billing> source,
+            RegisterQuery query, Locale locale) {
         var rows = new ArrayList<List<String>>();
 
         BigDecimal fee = BigDecimal.ZERO, cost = BigDecimal.ZERO;
@@ -436,7 +442,7 @@ public class OperationalReportPdfService {
                             row.name(),
                             row.fee().signum() == 0 ? "" : money(row.fee(), locale),
                             row.cost().signum() == 0 ? "" : money(row.cost(), locale),
-                            Integer.toString(year)));
+                            year));
             fee = fee.add(row.fee());
             cost = cost.add(row.cost());
         }
@@ -505,10 +511,10 @@ public class OperationalReportPdfService {
                 new VoucherStationery.Source(
                         label("operational.entry", locale),
                         "FCMS",
-                        "",
                         "#" + r.id(),
                         state,
                         List.of(
+                                field("gl.voucherId", "#" + r.id(), locale),
                                 field("common.date", ApplicationTimestamps.date(r.date()), locale),
                                 field("common.reference", r.reference(), locale)),
                         label("common.client", locale),
@@ -518,7 +524,6 @@ public class OperationalReportPdfService {
                                 field("ledger.category", r.category(), locale),
                                 field("ledger.paymentMode", r.paymentMode(), locale)),
                         labels(locale, "legacyReport.no", "common.description", "common.amount"),
-                        new float[] {.06f, .74f, .20f},
                         List.of(List.of("1", r.description(), money(r.amount(), locale))),
                         label("gl.document.amountWords", locale),
                         com.foresight.fcms.accounting.view.AmountInWords.amountInWords(
@@ -531,8 +536,6 @@ public class OperationalReportPdfService {
                         label("operational.record", locale),
                         posting,
                         label("legacyReport.page", locale),
-                        label("gl.document.continued", locale),
-                        null,
                         "",
                         List.of());
         return renderer.voucher(source);

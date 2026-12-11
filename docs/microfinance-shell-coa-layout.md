@@ -18,6 +18,24 @@ COA selection/group controls and permitted commands retain their existing owners
 
 The superseded FCMS 72px/flyout sidebar code and overlapping navigation event handlers were removed. Shell initialization follows the workspace lifecycle, preserving live topbar/sidebar nodes during in-place navigation. The spinner-only transition mask remains confined to main content. New static assets are synchronized into both resource roots.
 
+## Header action checklist
+
+- Keep one title. Group secondary page and selected-record commands under one localized Actions dropdown. Leave refresh and the primary Create or Add action directly accessible.
+- Check the menu before selection, after selection, after clearing selection and after a filter or refresh. Page commands stay available. Record commands follow the current selection and permissions.
+- Preserve export filters, form destinations, CSRF fields and the original permission checks. Keep Save and Cancel in the form.
+- Open the dropdown at 320, 375, 768, 1024, 1440 and 2560 px in English and Kiswahili. Check that the menu stays inside the viewport and controls do not overlap the title. Resize with the menu open.
+- Check keyboard entry, tab order, Escape and focus return. Verify the current actions after in-place report navigation.
+
+## Workspace checks
+
+Use the standard role permissions with synthetic records in an isolated database. Check each visible sidebar destination and My account in both languages. Verify that direct requests to restricted pages return HTTP 403.
+
+| Role | Check | Restricted examples |
+| --- | --- | --- |
+| Staff | My dashboard, My reports and My leave requests. Check both individual and group entry, and Edit and Submit on an eligible draft. | Tasks, client registers and administration |
+| Director | Team-wide reports, tasks and leave review. Check that task commands share one Actions dropdown. | Voucher entry, Bulk SMS and accounting setup |
+| Accounts Clerk | Accounts dashboard, client registers, service reports, vouchers and financial statements. Check the amount heading has a single currency label. | Staff reports, user administration and backups |
+
 ## Checks and limits
 
 UI checks exercise the source-style close/expand rail, mobile overlay/Escape, authorized search and highlighted Enter navigation, profile dismissal, native logout/CSRF, and consistent COA group surfaces/indentation. Existing workspace tests cover repeated navigation, no content flash, dirty recovery and native financial requests. Integration checks retain the existing language-filter and financial-ledger context assertions.

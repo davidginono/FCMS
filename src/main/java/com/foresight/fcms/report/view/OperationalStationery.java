@@ -41,6 +41,11 @@ public final class OperationalStationery {
     }
 
     public void write() {
+        writeFooter();
+        writeSection();
+    }
+
+    private void writeFooter() {
         writer.setPageEvent(
                 new PdfPageEventHelper() {
                     @Override
@@ -87,6 +92,9 @@ public final class OperationalStationery {
                         }
                     }
                 });
+    }
+
+    private void writeSection() {
         page(false);
         for (int i = 0; i < source.rows().size(); i++)
             row(
@@ -100,7 +108,9 @@ public final class OperationalStationery {
             double emptyWidth =
                     source.kind().equals("CLIENT_OTHERS_REGISTER")
                             ? source.widths().stream().mapToDouble(Float::doubleValue).sum()
-                            : width - 2 * LEFT;
+                            : source.kind().equals("CLIENT_FEE_PREVIEW")
+                                    ? widths.stream().mapToDouble(Double::doubleValue).sum()
+                                    : width - 2 * LEFT;
             box(LEFT, y, emptyWidth, 10, false);
             double size =
                     source.kind().equals("CLIENT_SACCOS")
@@ -126,6 +136,9 @@ public final class OperationalStationery {
         if (!firstPage) document.newPage();
         ink = writer.getDirectContent();
         y = LEFT;
+        // These root PHP exports use plain FPDF pages: continuation starts at the
+        // original top margin without repeating the title or column headings.
+        if (!firstPage && legacyFeeReport()) return;
         // Root print_task_report.php: title 10mm, gap 10mm, date range 8mm, gap 2mm.
         if (!source.headings().isEmpty()) {
             for (var heading : source.headings()) {
@@ -170,7 +183,9 @@ public final class OperationalStationery {
                 }
             }
             if (source.kind().equals("CLIENT_PAYMENT")) y += 5;
-            if (!source.period().isBlank()) {
+            if (source.kind().equals("CLIENT_FEE_PREVIEW")) {
+                period(9, 5, 3, bold);
+            } else if (!source.period().isBlank()) {
                 text(source.period(), LEFT, y, width - 2 * LEFT, 7, 9, bold, "C");
                 y += 7;
                 if (source.kind().equals("CLIENT_SINGLE")) y += 3;
@@ -196,14 +211,16 @@ public final class OperationalStationery {
     }
 
     private double length(String value, double size, BaseFont font) {
-        return face(value, font).getWidth(value) * (double) size / 1000 / MM;
+        // FPDF converts the font size to millimetres before multiplying glyph widths.
+        // Preserve that order: centred captions can otherwise move by .01pt at rounding ties.
+        return face(value, font).getWidth(value) * (size / MM) / 1000;
     }
 
     private void prepareHeader() {
         BaseFont headerFont = headerFont();
         headerSize =
                 switch (source.kind()) {
-                    case "CLIENT_SACCOS" -> 8;
+                    case "CLIENT_SACCOS", "CLIENT_FEE_PREVIEW" -> 8;
                     case "BILLING" -> 11;
                     case "CLIENT_PAYMENT", "EXPENSE_CATEGORIES" -> 12;
                     case "CLIENT_SINGLE" -> 10;
@@ -286,6 +303,7 @@ public final class OperationalStationery {
         double fontSize =
                 switch (source.kind()) {
                     case "CLIENT_SACCOS" -> 7;
+                    case "CLIENT_FEE_PREVIEW" -> 8;
                     case "BILLING" -> 10;
                     case "CLIENT_PAYMENT" -> 11;
                     case "EXPENSE_CATEGORIES" -> 12;
@@ -299,7 +317,9 @@ public final class OperationalStationery {
                     default -> source.kind().startsWith("CLIENT") ? 6 : 9;
                 };
         double lineHeight =
-                source.kind().equals("CLIENT_SINGLE")
+                source.kind().equals("CLIENT_FEE_PREVIEW")
+                        ? 5
+                        : source.kind().equals("CLIENT_SINGLE")
                         ? 9
                         : source.kind().equals("CLIENT_AMCOS_REGISTER")
                                         || (source.kind().endsWith("REVENUE")
@@ -320,17 +340,19 @@ public final class OperationalStationery {
                             && !value.contains("\n")
                             && !value.contains("\r")
                             && length(value, fontSize, bodyFont) <= widths.get(i) - .2;
-            var wrapped = cellFit ? List.of(value) : wrap(value, fontSize, widths.get(i), bodyFont);
+            var wrapped = cellFit || feeAmount(i)
+                    ? List.of(value) : wrap(value, fontSize, widths.get(i), bodyFont);
             lines.add(wrapped);
             count = Math.max(count, wrapped.size());
         }
-        double full = count * lineHeight + following;
-        if (y + full > height - 20 && full < height - 70) page(true);
+        double bottom = height - bottomMargin();
+        double full = count * lineHeight + (legacyFeeReport() ? 0 : following);
+        if (y + full > bottom && full < height - 70) page(true);
         int offset = 0;
         while (offset < count) {
-            if (y + lineHeight > height - 20) page(true);
+            if (y + lineHeight > bottom) page(true);
             int take =
-                    Math.min(count - offset, Math.max(1, (int) ((height - 20 - y) / lineHeight)));
+                    Math.min(count - offset, Math.max(1, (int) ((bottom - y) / lineHeight)));
             double x = LEFT;
             for (int i = 0; i < values.size(); i++) {
                 double w = widths.get(i);
@@ -342,7 +364,7 @@ public final class OperationalStationery {
                             y + n * lineHeight,
                             w,
                             lineHeight,
-                            fontSize,
+                            feeAmount(i) ? fitSize(lines.get(i).get(offset + n), w, fontSize, bodyFont) : fontSize,
                             bodyFont,
                             source.aligns().get(i));
                 x += w;
@@ -352,8 +374,18 @@ public final class OperationalStationery {
         }
     }
 
+    private boolean feeAmount(int column) {
+        return source.kind().equals("CLIENT_FEE_PREVIEW") && source.aligns().get(column).equals("R");
+    }
+
+    private double fitSize(String value, double width, double size, BaseFont font) {
+        double measured = length(value, size, font);
+        return measured == 0 ? size : Math.min(size, size * (width - 2 * CELL_MARGIN) / measured);
+    }
+
     private void total() {
-        if (y + 10 > height - 20) page(true);
+        double totalLineHeight = source.kind().equals("CLIENT_REVENUE") ? 8 : 10;
+        if (y + totalLineHeight > height - bottomMargin()) page(true);
         if (source.kind().startsWith("CLIENT") || source.kind().equals("BILLING")) {
             boolean largeRevenue =
                     source.kind().equals("CLIENT_MICROFINANCE_REVENUE")
@@ -376,7 +408,8 @@ public final class OperationalStationery {
                                             ? 10
                                             : largeRevenue
                                                     ? 12
-                                                    : source.kind().equals("CLIENT_SACCOS") ? 7 : 6;
+                                                    : source.kind().equals("CLIENT_SACCOS") ? 7
+                                                    : source.kind().equals("CLIENT_FEE_PREVIEW") ? 8 : 6;
             String fillColor =
                     source.kind().equals("CLIENT_SACCOS") ? "0.902 0.902 0.902 rg\n" : null;
             box(x, y, labelWidth, totalHeight, fill, fillColor);
@@ -394,7 +427,7 @@ public final class OperationalStationery {
                                         * MM
                                         * 1000
                                         / Math.max(1, face(value, bold).getWidth(value)));
-                text(value, x, y, w, totalHeight, size, bold, "C");
+                text(value, x, y, w, totalHeight, size, bold, feeAmount(i) ? "R" : "C");
                 x += w;
             }
             y += totalHeight;
@@ -418,6 +451,18 @@ public final class OperationalStationery {
             x += w;
         }
         y += 10;
+    }
+
+    private boolean legacyFeeReport() {
+        return source.kind().equals("CLIENT_REVENUE")
+                || source.kind().equals("CLIENT_SINGLE")
+                || source.kind().equals("BILLING");
+    }
+
+    private double bottomMargin() {
+        if (source.kind().equals("CLIENT_REVENUE") || source.kind().equals("CLIENT_SINGLE"))
+            return 12;
+        return source.kind().equals("BILLING") ? 2 * LEFT : 20;
     }
 
     private List<String> wrap(String value, double size, double w, BaseFont font) {

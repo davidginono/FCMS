@@ -4,10 +4,19 @@
 
 [data-voucher-number]{display:flex;align-items:center;min-height:32px;padding:5px 8px;background:#fafafa;border:1px solid #d5dbdb;font-variant-numeric:tabular-nums}
 
-.erp-page-path{display:flex;flex-wrap:wrap;align-items:center;gap:10px;margin:0 0 16px;font-size:14px}.erp-page-path>a,.erp-page-path>a:visited{color:#0972d3}.erp-page-path>[aria-current]{color:#5f6b7a;font-weight:700}
 
 .voucher-number-error{color:#d13212;font-size:14px}
 
 .app-content:has([data-config-register],[data-voucher-kind],[data-voucher-form]){min-height:calc(100dvh - var(--fcms-topbar-height,38px))}.config-create-modal .app-modal-panel{display:flex;flex-direction:column;overflow:hidden}.config-create-modal .app-modal-header{flex:none}.config-create-modal .config-modal-form{display:flex;flex-direction:column;flex:1;min-height:0;margin:0;overflow:hidden}.config-create-modal .config-modal-fields{min-height:0;flex:1;overflow:auto}.config-create-modal .config-modal-actions{flex:none;display:flex;flex-wrap:wrap;justify-content:flex-end;gap:8px;margin:0;padding:16px;border-top:1px solid #d5dbdb;background:#fff}
 
 .voucher-split-entry{display:grid;grid-template-columns:minmax(0,1fr) minmax(120px,.6fr) auto;gap:12px;align-items:end;margin-top:16px}.voucher-split-entry .fcms-field{min-width:0;margin:0}.voucher-split-entry>.app-btn{margin-bottom:0}.voucher-entry-actions{display:flex;gap:8px;flex-wrap:wrap;margin-top:16px}.voucher-split-entry input,.voucher-split-entry select,.voucher-split-entry .neo-select{max-width:100%;width:100%;min-width:0}@media(max-width:640px){.voucher-split-entry{grid-template-columns:minmax(0,1fr)}.voucher-split-entry>.app-btn{justify-self:start}}
+
+.voucher-transaction-balance{margin-top:16px;padding-top:12px;border-top:1px solid #d5dbdb;min-width:0}.voucher-transaction-totals{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;margin:0}.voucher-transaction-totals>div{min-width:0}.voucher-transaction-totals dt{color:#5f6b7a;font-size:12px}.voucher-transaction-totals dd{margin:4px 0 0;font-weight:700;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}.voucher-balance-status{display:block;margin-top:8px;font-size:14px;font-weight:700}.voucher-transaction-balance[data-balance-state=balanced] .voucher-balance-status{color:#037f0c}.voucher-transaction-balance[data-balance-state=unbalanced] .voucher-balance-status{color:#d13212}@media(max-width:640px){.voucher-transaction-totals{grid-template-columns:minmax(0,1fr);gap:8px}.voucher-transaction-totals>div{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:8px;align-items:baseline}.voucher-transaction-totals dd{margin:0;text-align:right}}
+
+/* Bounded resource facts share the same field and action edges. */
+.config-details-workspace{width:100%;max-width:1120px;min-width:0}.config-details-workspace .app-page-header{align-items:flex-start;gap:16px;flex-wrap:wrap}.config-details-workspace .app-page-title{overflow-wrap:anywhere;min-width:0}.config-details-workspace .fcms-details{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:24px 32px;margin:0}.config-details-workspace .fcms-details>div{min-width:0;padding:0}.config-details-workspace .fcms-details dt{font-size:13px;line-height:20px;color:#5f6b7a;margin:0 0 6px}.config-details-workspace .fcms-details dd{margin:0;line-height:22px;overflow-wrap:anywhere}.config-details-workspace .fcms-section-body>.erp-table-scroll{margin-top:24px;max-height:none;min-height:0}.config-details-workspace .erp-table-scroll table{min-width:0;width:100%}.config-details-workspace .erp-table-scroll td,.config-details-workspace .erp-table-scroll th{overflow-wrap:anywhere}.config-details-workspace .fcms-field{max-width:728px}.config-details-workspace .app-actions{flex-wrap:wrap}.config-details-workspace .fcms-form-actions{flex-wrap:wrap}
+@media(max-width:640px){.config-details-workspace .fcms-details{grid-template-columns:minmax(0,1fr);gap:20px}.config-details-workspace .app-actions{width:100%}.config-details-workspace .erp-table-scroll table{min-width:520px}}
+
+.client-account-context{margin:0 0 20px}
+
+.voucher-manual-fields{border:0;margin:0;padding:0;min-width:0}

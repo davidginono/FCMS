@@ -1,0 +1,23 @@
+<ui:detailSection label="client.profile.details">
+<dl class="detail-facts">
+    <c:forEach items="${catalogProfileFields}" var="f"><div><dt><c:out value="${f.label(pageContext.response.locale)}"/></dt><dd><c:out value="${profile.values().get(f.id().toString())}"/></dd></div></c:forEach>
+        <div><dt><spring:message code="client.profile.joined"/></dt><dd><c:choose><c:when test="${empty profile.entryDate()}"><spring:message code="client.profile.unknownDate"/></c:when><c:otherwise><c:out value="${appTime:display(profile.entryDate())}"/></c:otherwise></c:choose></dd></div>
+        <c:if test="${not empty profile.region() and profile.region() ne detailClient.region()}"><div><dt><spring:message code="client.region"/></dt><dd><ui:detailValue value="${profile.region()}"/></dd></div></c:if>
+        <div><dt><spring:message code="client.profile.members"/></dt><dd><ui:detailValue value="${profile.memberCount()}"/></dd></div>
+        <div><dt><spring:message code="client.profile.contactName"/></dt><dd><ui:detailValue value="${profile.contactName()}"/></dd></div>
+        <div><dt><spring:message code="client.profile.phone"/></dt><dd><ui:detailValue value="${profile.phone()}"/></dd></div>
+        <div><dt><spring:message code="client.profile.email"/></dt><dd><ui:detailValue value="${profile.email()}"/></dd></div>
+        <div><dt><spring:message code="client.profile.contractStatus"/></dt><dd>
+            <c:if test="${not empty profile.contractStatus()}"><spring:message code="client.profile.contract.${profile.contractStatus()}"/> · </c:if>
+            <spring:message code="${profile.attached() ? 'client.profile.attached' : 'client.profile.noAttachment'}"/>
+        </dd></div>
+        <div><dt><spring:message code="client.contract"/></dt><dd>
+            <c:choose>
+                <c:when test="${detailHasContract}">
+                    <a class="resource-table-id-link" href="<c:url value='${detailClientRoute}/${detailClient.id()}/contract'/>"${detailContractInNewTab ? ' target="_blank" rel="noopener"' : ''}><spring:message code="client.openContract"/></a>
+                </c:when>
+                <c:otherwise><spring:message code="client.noContract"/></c:otherwise>
+            </c:choose>
+        </dd></div>
+    </dl>
+</ui:detailSection>

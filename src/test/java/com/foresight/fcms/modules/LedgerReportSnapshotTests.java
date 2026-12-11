@@ -4,7 +4,6 @@ import static com.foresight.fcms.shared.time.ApplicationCalendar.today;
 
 import static org.junit.jupiter.api.Assertions.*;
 
-import com.foresight.fcms.finance.ledger.dto.LedgerForm;
 import com.foresight.fcms.finance.ledger.model.LedgerKind;
 import com.foresight.fcms.finance.ledger.service.LedgerService;
 import com.foresight.fcms.shared.dto.RegisterQuery;
@@ -65,6 +64,8 @@ class LedgerReportSnapshotTests {
     @Autowired LedgerService ledger;
     @Autowired PasswordEncoder passwords;
     @Autowired PlatformTransactionManager transactions;
+    @Autowired com.foresight.fcms.accounting.service.JournalService journals;
+    long pettyAccount;
 
     @org.springframework.beans.factory.annotation.Value("${local.server.port}")
     int port;
@@ -74,13 +75,8 @@ class LedgerReportSnapshotTests {
                 .setAuthentication(new UsernamePasswordAuthenticationToken(name, "", List.of()));
     }
 
-    LedgerForm form(String amount, String description) {
-        var f = new LedgerForm();
-        f.setAmount(new BigDecimal(amount));
-        f.setDescription(description);
-        f.setCategory("Office");
-        f.setReference(UUID.randomUUID().toString());
-        return f;
+    AccountingHistoryFixtures.LedgerMovement movement(String amount, String description) {
+        return new AccountingHistoryFixtures.LedgerMovement(amount, description, "Office");
     }
 
     @BeforeAll
@@ -95,24 +91,44 @@ class LedgerReportSnapshotTests {
                     row.getValue());
         for (var kind : LedgerKind.values()) {
             actor(MAKER);
-            var opening = form("100.35", "Ledger facsimile opening");
-            if (kind == LedgerKind.BULK) {opening.setUnits(100);opening.setOperation("STOCK_PURCHASE");}
-            ledger.post(kind, opening);
-            var out = form("10.10", "Ledger facsimile correction source");
-            if (kind != LedgerKind.INCOME) out.setDirection("OUT");
-            if (kind == LedgerKind.BULK) {
-                out.setOperation("CLIENT_SALE");
-                out.setUnits(11);
-                out.setUnitDirection("OUT");
-            }
-            long id = ledger.post(kind, out);
+            boolean bulk = kind == LedgerKind.BULK;
+            var opening = new AccountingHistoryFixtures.LedgerMovement(
+                    bulk ? "-100.35" : "100.35", "Ledger facsimile opening", bulk ? "STOCK_PURCHASE" : "Office");
+            if (bulk) opening.units = 100;
+            AccountingHistoryFixtures.ledgerEntry(db, kind, opening, MAKER);
+            var out = new AccountingHistoryFixtures.LedgerMovement(
+                    bulk || kind == LedgerKind.INCOME ? "10.10" : "-10.10",
+                    "Ledger facsimile correction source", bulk ? "CLIENT_SALE" : "Office");
+            if (bulk) out.units = -11;
+            long id = AccountingHistoryFixtures.ledgerEntry(db, kind, out, MAKER);
             actor("admin@fcms.local");
             ledger.reverse(kind, id, UUID.randomUUID(), "Ledger facsimile correction");
         }
         actor(MAKER);
-        var units = form("0.00", "Ledger facsimile unit-only");
-        units.setUnits(3);
-        ledger.post(LedgerKind.BULK, units);
+        var units = new AccountingHistoryFixtures.LedgerMovement("0.00", "Ledger facsimile unit-only", "STOCK_PURCHASE");
+        units.units = 3;
+        AccountingHistoryFixtures.ledgerEntry(db, LedgerKind.BULK, units, MAKER);
+        pettyAccount = db.queryForObject("insert into gl_accounts(code,name,parent_id,classification,normal_balance,cash_account,depth)"
+                + " select '111001','Petty cash',id,'ASSET','DEBIT',true,4 from gl_accounts where code='111000' returning id", Long.class);
+        long counter = db.queryForObject("insert into gl_accounts(code,name,parent_id,classification,normal_balance,cash_account,depth)"
+                + " select '111002','Synthetic counterpart',id,'ASSET','DEBIT',false,4 from gl_accounts where code='111000' returning id", Long.class);
+        AccountingHistoryFixtures.books(db, today().withDayOfYear(1), "ZERO", MAKER, "admin@fcms.local");
+        AccountingHistoryFixtures.period(db, "Synthetic report period", today().withDayOfYear(1),
+                today().withDayOfYear(1).plusYears(1).minusDays(1), MAKER);
+        actor(MAKER);
+        var journal = new com.foresight.fcms.accounting.dto.JournalForm();
+        journal.setDate(today()); journal.setReference("Ledger facsimile opening");
+        journal.setDescription("Ledger facsimile opening"); journal.setCashFlow("OPERATING");
+        journal.setEvidenceReference("Synthetic report evidence");
+        var debit = new com.foresight.fcms.accounting.dto.JournalLineForm();
+        debit.setAccountId(pettyAccount); debit.setDebit(new BigDecimal("100.35"));
+        var credit = new com.foresight.fcms.accounting.dto.JournalLineForm();
+        credit.setAccountId(counter); credit.setCredit(new BigDecimal("100.35"));
+        journal.setLines(List.of(debit, credit));
+        long movement = journals.createDraft(journal);
+        journals.transition(movement, journals.find(movement).version(), "submit", "");
+        actor("admin@fcms.local");
+        journals.transition(movement, journals.find(movement).version(), "post", "Independent report review");
     }
 
     @BeforeEach
@@ -225,6 +241,14 @@ class LedgerReportSnapshotTests {
                     assertEquals(0, response.body().length);
                     continue;
                 }
+                if (kind == LedgerKind.PETTY) {
+                    assertEquals(302, response.statusCode());
+                    assertTrue(response.headers().firstValue("cache-control").orElse("").contains("no-store"));
+                    URI target = response.uri().resolve(response.headers().firstValue("location").orElseThrow());
+                    assertEquals("/accounting/accounts/" + pettyAccount + "/ledger/print.pdf", target.getPath());
+                    assertTrue(target.getQuery().contains("from=" + today()));
+                    response = web.send(HttpRequest.newBuilder(target).GET().build(), HttpResponse.BodyHandlers.ofByteArray());
+                }
                 assertEquals(200, response.statusCode(), kind + " " + lang);
                 assertTrue(
                         response.headers()
@@ -236,7 +260,7 @@ class LedgerReportSnapshotTests {
                                 .firstValue("cache-control")
                                 .orElse("")
                                 .contains("no-store"));
-                assertTrue(
+                if (kind != LedgerKind.PETTY) assertTrue(
                         response.headers()
                                 .firstValue("content-disposition")
                                 .orElse("")
@@ -245,7 +269,8 @@ class LedgerReportSnapshotTests {
                 String text = new PdfTextExtractor(reader).getTextFromPage(1);
                 assertTrue(text.contains("100.35"));
                 assertTrue(text.contains("opening"));
-                if (lang.equals("sw")) assertTrue(text.contains("Taarifa"));
+                if (lang.equals("sw")) assertTrue(text.toLowerCase(Locale.ROOT)
+                        .contains(kind == LedgerKind.PETTY ? "leja kuu" : "taarifa"));
                 assertFalse(text.contains("10.10"));
                 reader.close();
                 Files.write(output.resolve(kind.route + "-" + lang + ".pdf"), response.body());
@@ -281,7 +306,7 @@ class LedgerReportSnapshotTests {
         q.setFrom(today());
         q.setTo(today().minusDays(1));
         assertThrows(
-                IllegalArgumentException.class, () -> ledger.reportSnapshot(LedgerKind.CLOUD, q));
+                IllegalArgumentException.class, () -> ledger.reportSnapshot(LedgerKind.INCOME, q));
         assertEquals(0, q.getPage());
         assertEquals(25, q.getSize());
     }
@@ -308,20 +333,12 @@ class LedgerReportSnapshotTests {
                             status -> {
                                 var first =
                                         ledger.reportSnapshot(
-                                                LedgerKind.CLOUD, new RegisterQuery());
+                                                LedgerKind.INCOME, new RegisterQuery());
                                 try {
                                     executor.submit(
                                                     () -> {
-                                                        try {
-                                                            actor(MAKER);
-                                                            ledger.post(
-                                                                    LedgerKind.CLOUD,
-                                                                    form(
-                                                                            "0.05",
-                                                                            "Concurrent source"));
-                                                        } finally {
-                                                            SecurityContextHolder.clearContext();
-                                                        }
+                                                        AccountingHistoryFixtures.ledgerEntry(db, LedgerKind.INCOME,
+                                                                movement("0.05", "Concurrent source"), MAKER);
                                                     })
                                             .get(30, TimeUnit.SECONDS);
                                 } catch (Exception failure) {
@@ -329,14 +346,14 @@ class LedgerReportSnapshotTests {
                                 }
                                 var second =
                                         ledger.reportSnapshot(
-                                                LedgerKind.CLOUD, new RegisterQuery());
+                                                LedgerKind.INCOME, new RegisterQuery());
                                 assertEquals(first.rows(), second.rows());
                                 assertEquals(first.currentBalance(), second.currentBalance());
                                 assertEquals(first.amountIn(), second.amountIn());
                                 return first.currentBalance();
                             });
             assertNotNull(before);
-            var after = ledger.reportSnapshot(LedgerKind.CLOUD, new RegisterQuery());
+            var after = ledger.reportSnapshot(LedgerKind.INCOME, new RegisterQuery());
             assertEquals(0, before.add(new BigDecimal("0.05")).compareTo(after.currentBalance()));
             assertEquals(0, after.currentBalance().compareTo(after.movement()));
         }
@@ -346,20 +363,20 @@ class LedgerReportSnapshotTests {
     @Order(5)
     void reportLimitIsExactAndCallerPaginationIsRestoredOnFailure() {
         for (int i = 0; i < 1000; i++)
-            ledger.post(LedgerKind.CLOUD, form("0.01", "Bound fixture " + i));
+            AccountingHistoryFixtures.ledgerEntry(db, LedgerKind.INCOME, movement("0.01", "Bound fixture " + i), MAKER);
         var q = new RegisterQuery();
         q.setSearch("Bound fixture");
         q.setPage(8);
         q.setSize(50);
-        assertEquals(1000, ledger.reportSnapshot(LedgerKind.CLOUD, q).rows().size());
+        assertEquals(1000, ledger.reportSnapshot(LedgerKind.INCOME, q).rows().size());
         assertEquals(8, q.getPage());
         assertEquals(50, q.getSize());
-        ledger.post(LedgerKind.CLOUD, form("0.01", "Bound fixture 1001"));
+        AccountingHistoryFixtures.ledgerEntry(db, LedgerKind.INCOME, movement("0.01", "Bound fixture 1001"), MAKER);
         assertEquals(
                 "error.narrowReport",
                 assertThrows(
                                 IllegalArgumentException.class,
-                                () -> ledger.reportSnapshot(LedgerKind.CLOUD, q))
+                                () -> ledger.reportSnapshot(LedgerKind.INCOME, q))
                         .getMessage());
         assertEquals(8, q.getPage());
         assertEquals(50, q.getSize());

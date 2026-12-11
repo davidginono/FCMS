@@ -59,7 +59,7 @@ public class JournalForm {
         this.date = value;
     }
 
-    @jakarta.validation.constraints.Pattern(regexp = "NONE|OPERATING|INVESTING|FINANCING|INTERNAL")
+    @jakarta.validation.constraints.Pattern(regexp = "NONE|OPERATING|INVESTING|FINANCING|INTERNAL|MIXED")
     private String cashFlow = "NONE";
 
     public String getCashFlow() {

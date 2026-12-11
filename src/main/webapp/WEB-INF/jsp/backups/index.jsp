@@ -1,15 +1,10 @@
 <%@ page contentType="text/html; charset=UTF-8" pageEncoding="UTF-8" %>
 <%@ include file="/WEB-INF/jsp/shared/header.jspf" %>
-<div class="app-page-header">
-<h1 class="app-page-title">
+<section class="register-full-page erp-table-wrap" data-resource-table="backups" data-table-selection="single" data-table-page-size="${query.size}" data-table-page-size-options="10 25 50 100">
+<div class="app-table-titlebar">
+<h1>
 <spring:message code="nav.backups" />
 </h1>
-</div>
-<section class="erp-table-wrap" data-resource-table="backups" data-table-selection="single" data-table-page-size="${query.size}" data-table-page-size-options="10 25 50 100">
-<div class="app-table-titlebar">
-<h2>
-<spring:message code="nav.backups" />
-</h2>
 <div class="app-table-toolbar"><form method="post" action="<c:url value='/backups'/>">
 <input type="hidden" name="${_csrf.parameterName}" value="${_csrf.token}">
 <button class="app-btn btn-launch" type="submit">

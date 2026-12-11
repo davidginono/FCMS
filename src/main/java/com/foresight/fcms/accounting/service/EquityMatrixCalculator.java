@@ -102,18 +102,24 @@ public final class EquityMatrixCalculator {
                 profit.merge(retained, b.credit().subtract(b.debit()), BigDecimal::add);
             }
         }
-        var changes = new EnumMap<Category, Map<String, BigDecimal>>(Category.class);
-        for (var c : Category.values()) changes.put(c, zero(columns));
+        var changes = new LinkedHashMap<String, Map<String, BigDecimal>>();
+        var labels = new HashMap<String, Movement>();
+        for (var c : Category.values()) {
+            changes.put(c.name(), zero(columns));
+            movements.stream().filter(m->m.previous()==previous && m.category()==c && !m.key().equals(c.name()))
+                    .sorted(Comparator.comparing(Movement::name,String.CASE_INSENSITIVE_ORDER)
+                            .thenComparing(Movement::name).thenComparing(Movement::nameSw).thenComparing(Movement::key)).forEach(m->{changes.putIfAbsent(m.key(),zero(columns));labels.put(m.key(),m);});
+        }
         for (var m : movements)
             if (m.previous() == previous) {
                 var a = byId.get(m.accountId());
                 if (a == null) throw new IllegalArgumentException("error.invalid");
                 if (a.classification().equals("EQUITY"))
-                    changes.get(m.category())
+                    changes.get(m.key())
                             .merge(components.get(a.id()), m.signed().negate(), BigDecimal::add);
                 else if (m.category() == Category.EARNINGS_TRANSFER
                         && Set.of("INCOME", "EXPENSE").contains(a.classification())) {
-                    changes.get(Category.EARNINGS_TRANSFER)
+                    changes.get(m.key())
                             .merge(retained, m.signed().negate(), BigDecimal::add);
                     profit.merge(retained, m.signed(), BigDecimal::add);
                 }
@@ -121,23 +127,26 @@ public final class EquityMatrixCalculator {
         var rows = new ArrayList<MatrixRow>();
         rows.add(row("opening", opening));
         rows.add(row("profit", profit));
-        for (var c : Category.values()) {
-            var values = changes.get(c);
-            if (values.values().stream().anyMatch(v -> v.signum() != 0)
-                    || c == Category.UNCLASSIFIED
+        for (var key : changes.keySet()) {
+            var values = changes.get(key);
+            if (labels.containsKey(key) || values.values().stream().anyMatch(v -> v.signum() != 0)
+                    || key.equals(Category.UNCLASSIFIED.name())
                             && movements.stream()
                                     .anyMatch(
                                             m ->
                                                     m.previous() == previous
-                                                            && m.category() == c
+                                                            && m.key().equals(key)
                                                             && (m.debit().signum() != 0
                                                                     || m.credit().signum() != 0)))
-                rows.add(row(c.name(), values));
+                {
+                    var base=row(key,values);var label=labels.get(key);
+                    rows.add(label==null?base:new MatrixRow(key,values,base.total(),label.name(),label.nameSw()));
+                }
         }
         rows.add(row("closing", closing));
         for (String col : columns) {
             BigDecimal difference = opening.get(col).add(profit.get(col));
-            for (var c : Category.values()) difference = difference.add(changes.get(c).get(col));
+            for (var values : changes.values()) difference = difference.add(values.get(col));
             difference = difference.subtract(closing.get(col));
             if (difference.signum() != 0)
                 checks.add(

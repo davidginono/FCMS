@@ -1,0 +1,9 @@
+<dl class="fcms-details">
+    <div><dt><spring:message code="period.startsOn"/></dt><dd><c:out value="${appTime:date(period.startsOn())}"/></dd></div>
+    <div><dt><spring:message code="period.endsOn"/></dt><dd><c:out value="${appTime:date(period.endsOn())}"/></dd></div>
+    <div><dt><spring:message code="common.status"/></dt><dd><ui:detailStatus state="${period.state()}"/></dd></div>
+    <c:if test="${period.state() eq 'CLOSED' and not empty period.closedAt()}">
+        <div><dt><spring:message code="period.closedAt"/></dt><dd><c:out value="${appTime:display(period.closedAt())}"/></dd></div>
+        <div><dt><spring:message code="common.reason"/></dt><dd><c:out value="${period.closeReason()}"/></dd></div>
+    </c:if>
+</dl>

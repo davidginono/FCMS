@@ -1,6 +1,7 @@
 /* Used by the shared form owner; never registers a second submit handler. */
 (() => {
     const handles = (form, button) => form.dataset.resourceCreate === 'true' && Boolean(window.WorkspaceNavigation?.present)
+        && !button?.hasAttribute('data-native-form-command')
         && !['addItem', 'removeItem'].includes(button?.name) && (button?.name !== 'operation' || button.value === 'save');
     const sameOrigin = url => new URL(url, location.href).origin === location.origin;
     const actions = form => Array.from(form.querySelectorAll('.fcms-form-actions')).at(-1);

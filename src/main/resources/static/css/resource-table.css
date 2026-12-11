@@ -5,9 +5,9 @@
 .resource-table-totals > div {display:flex;flex-wrap:wrap;align-items:baseline;gap:4px 8px;min-width:0;}
 .resource-table-totals dt {color:#545b64;font-size:13px;line-height:18px;}
 .resource-table-totals dd {margin:0;font-size:13px;line-height:18px;font-weight:700;font-variant-numeric:tabular-nums;}
-.aws-console .ledger-register .erp-table thead th[data-table-sort-key^="amount"],
-.aws-console .ledger-register .erp-table thead th[data-table-sort-key^="units"],
-.aws-console .ledger-register .erp-table thead th[data-table-sort-key="balance"] {min-width:7rem;}
+.aws-console .ledger-register .erp-table thead > tr > th[data-table-sort-key^="amount"],
+.aws-console .ledger-register .erp-table thead > tr > th[data-table-sort-key^="units"],
+.aws-console .ledger-register .erp-table thead > tr > th[data-table-sort-key="balance"] {min-width:7rem;}
 @media(max-width:600px){.resource-table-totals{padding:12px;gap:8px 16px;}}
 .aws-console [data-resource-table] > .app-table-titlebar { flex-wrap:wrap; background:#fafafa !important; gap:8px 16px; padding:16px 20px 12px; border-bottom:0 !important; }
 .aws-console .app-table-titlebar :is(h2,h3),.aws-console [data-dashboard-widget][data-table-summary-count] > .erp-panel-header :is(h2,h3,.erp-panel-title) { margin:0; font-size:20px!important; font-weight:700; line-height:28px; text-transform:none !important; letter-spacing:normal; }
@@ -92,13 +92,8 @@
 .resource-split-commands button,.resource-table-utilities>button:not(.resource-table-preferences-button) {background:transparent;border:0;padding:5px;color:#545b64;}
 .resource-split-commands svg {width:16px;height:16px;}
 .resource-split-content {flex:1;min-height:0;min-width:0;overflow:auto;padding:0 20px 20px;}
-.resource-split-values {display:grid;grid-template-columns:repeat(3,minmax(0,1fr));margin:0;padding:12px 0;gap:20px 0;}
-.resource-split-values>div {padding:0 20px;border-left:1px solid #eaeded;min-width:0;}
-.resource-split-values>div:nth-child(3n+1) {padding-left:0;border-left:0;}
-.resource-split-values dt {color:#545b64;font-size:12px;margin-bottom:6px;}
-.resource-split-values dd {margin:0;overflow-wrap:anywhere;font-size:14px;}
-@media(min-width:1100px){.resource-split-side.resource-split-open{display:grid;grid-template-columns:minmax(0,1fr) minmax(280px,var(--split-size,320px));align-items:start}.resource-split-side .resource-split-panel{border-top:0;border-left:1px solid #879596}.resource-split-side .resource-split-resize{position:absolute;left:-6px;width:12px;height:100%;cursor:col-resize}.resource-split-side .resource-split-resize::after{width:4px;height:20px;border:0;border-left:1px solid #687078;border-right:1px solid #687078}.resource-split-side .resource-split-values{grid-template-columns:1fr}.resource-split-side .resource-split-panel{height:55vh;min-height:240px}.resource-split-side .resource-split-values>div{padding-left:0;border-left:0}.resource-split-side>.erp-table-scroll{height:min(38vh,360px);max-height:70vh}}
-@media(max-width:767px){.resource-split-values{grid-template-columns:1fr}.resource-split-values>div{padding-left:0;border-left:0}.resource-split-header{padding:8px 12px}.resource-split-content{padding:0 12px 12px}.resource-split-positions{position:absolute;right:12px;top:48px;background:white;border:1px solid #aab7b8;padding:8px;z-index:3}}
+@media(min-width:1100px){.resource-split-side.resource-split-open{display:grid;grid-template-columns:minmax(0,1fr) minmax(280px,var(--split-size,320px));align-items:start}.resource-split-side .resource-split-panel{border-top:0;border-left:1px solid #879596}.resource-split-side .resource-split-resize{position:absolute;left:-6px;width:12px;height:100%;cursor:col-resize}.resource-split-side .resource-split-resize::after{width:4px;height:20px;border:0;border-left:1px solid #687078;border-right:1px solid #687078}.resource-split-side .resource-split-panel{height:55vh;min-height:240px}.resource-split-side>.erp-table-scroll{height:min(38vh,360px);max-height:70vh}}
+@media(max-width:767px){.resource-split-header{padding:8px 12px}.resource-split-content{padding:0 12px 12px}.resource-split-positions{position:absolute;right:12px;top:48px;background:white;border:1px solid #aab7b8;padding:8px;z-index:3}}
 @media print{.resource-split-panel{display:none!important}.resource-split-layout{display:block!important}}
 .aws-console [data-resource-table] {border:1px solid #d5dbdb;border-radius:0;background:#fff;box-shadow:0 1px 1px #879596;padding:0;}
 .aws-console [data-resource-table] .erp-table {border-collapse:separate;border-spacing:0;margin:0;font-size:13px!important;line-height:18px;}
@@ -241,3 +236,136 @@
     min-height:100px;
 }
 .aws-console [data-resource-table] .erp-table-scroll:focus-visible {outline:2px solid #0073bb;outline-offset:-2px;}
+
+.client-print-frame {
+    position: fixed;
+    inset: 0 auto auto 0;
+    width: 1px;
+    height: 1px;
+    opacity: 0;
+    border: 0;
+    pointer-events: none;
+}
+
+.aws-console .admin-user-access-form { max-width:none; }
+.aws-console .admin-user-access-form > .erp-resource-section { max-width:960px; }
+.aws-console [data-access-matrix] { margin-bottom:16px; }
+.aws-console [data-access-matrix] > .admin-claims-scroll { max-height:min(38rem,68vh); }
+.aws-console [data-resource-table][data-access-matrix] .erp-table {
+    width:max-content !important; min-width:100%; table-layout:fixed;
+}
+.aws-console [data-resource-table][data-access-matrix] .erp-table :is(th,td) {
+    width:130px; min-width:130px !important; vertical-align:middle;
+}
+.aws-console [data-resource-table][data-access-matrix] .erp-table :is(th,td):first-child {
+    width:310px; min-width:310px !important;
+}
+.aws-console [data-access-matrix] .erp-table tbody th {
+    position:static; top:auto; z-index:auto; background:#fff !important;
+    color:#16191f !important; font-weight:400;
+}
+.aws-console [data-access-matrix] .erp-table tbody th::after { content:none; }
+.access-matrix-name { display:block; font-size:13px; font-weight:700; line-height:18px; overflow-wrap:anywhere; white-space:normal; }
+[data-access-matrix] .resource-table-tools > .resource-table-search { max-width:none; }
+.access-matrix-search { display:block; position:relative; min-width:0; width:100%; }
+.access-matrix-search > svg { position:absolute; top:8px; left:10px; width:16px; height:16px; fill:none; stroke:#687078; stroke-width:2; pointer-events:none; }
+.access-matrix-search > input { padding-left:32px !important; }
+.aws-console [data-resource-table][data-access-matrix] input.admin-cloud-checkbox { accent-color:#0972d3; border-radius:2px; cursor:pointer; }
+/* Cloudscape status-stopped icon. See vendor/cloudscape-icons.LICENSE and NOTICE. */
+.access-matrix-unavailable { color:#545b64; font-size:13px; font-weight:400; white-space:nowrap; }
+.access-matrix-unavailable > [data-resource-status] { display:inline-flex; gap:4px; align-items:center; vertical-align:middle; line-height:20px; }
+.access-matrix-unavailable svg { width:16px; height:16px; flex:none; fill:none; stroke:currentColor; stroke-width:2; }
+[data-access-empty] { margin:0; padding:20px; text-align:center; color:#545b64; }
+[data-access-matrix] .access-matrix-sort { display:flex; align-items:center; justify-content:space-between; gap:16px; padding:0; width:100%; border:0; background:transparent; color:inherit; font:inherit; cursor:pointer; }
+.access-matrix-sort svg { width:16px; height:16px; flex:none; fill:none; stroke:currentColor; stroke-width:2; }
+[aria-sort="ascending"] .access-matrix-sort svg { transform:rotate(180deg); fill:currentColor; }
+[aria-sort="descending"] .access-matrix-sort svg { fill:currentColor; }
+[data-access-matrix] .resource-table-page[aria-current="page"] { color:#16191f; font-weight:700; }
+[data-access-matrix] .resource-table-page-gap { padding:0 4px; color:#545b64; }
+.aws-console [data-access-matrix] > .fcms-error:not(:empty) { display:block; padding:8px 20px; }
+@media(max-width:767px) {
+    [data-access-matrix] .resource-table-tools { align-items:stretch; }
+    [data-access-matrix] .resource-table-utilities { max-width:100%; flex-wrap:wrap; }
+    [data-access-matrix] .resource-table-pagination { flex-wrap:wrap; }
+}
+
+.resource-table-menu { width: max-content; max-width: min(22rem, calc(100vw - 32px)); max-height: min(65vh, 28rem); overflow: auto; }
+.resource-table-menu > .resource-table-row-actions:not(:first-child):not(:empty) { margin-top: 4px; border-top: 1px solid #d5dbdb; padding-top: 4px; }
+@media (max-width: 480px) {
+    .aws-console [data-resource-table] .resource-table-actions { gap: 4px; flex-wrap: nowrap; max-width: 100%; }
+    .aws-console [data-resource-table] .resource-table-actions > .btn-launch { flex-shrink: 1; overflow-wrap: anywhere; }
+    .aws-console [data-resource-table] .resource-table-actions .app-btn { padding-inline: 8px; }
+    .resource-table-action-menu > button { gap: 6px; }
+}
+
+/* Standalone registers share one canvas from title to split preview. */
+@media screen {
+    .aws-console:has(main .register-full-page) { --register-canvas:#f9f9f9; background:var(--register-canvas); }
+    .aws-console :is(.app-content,.app-main):has(.register-full-page) { background:var(--register-canvas); }
+    .aws-console .register-full-page[data-resource-table] {
+        min-width:0; margin-block:0; border:0; border-radius:0; box-shadow:none; background:transparent;
+    }
+    .aws-console .register-full-page[data-resource-table] > .app-table-titlebar {
+        display:flex; align-items:center; justify-content:space-between; gap:8px 16px;
+        padding:0 0 10px; background:transparent!important;
+    }
+    .aws-console .register-full-page .app-table-titlebar h1 {
+        min-width:0; margin:0; color:#191816; font-size:20px; font-weight:700; line-height:26px; overflow-wrap:anywhere;
+    }
+    .aws-console .register-full-page .app-table-titlebar .app-table-count { color:#6f6b63; font-weight:400; }
+    .aws-console .register-full-page > .resource-table-tools { padding:0 0 10px; background:transparent; border:0; }
+    .aws-console .register-full-page[data-resource-table] .resource-table-actions { flex-wrap:wrap; max-width:100%; }
+    .aws-console .register-full-page[data-resource-table] .resource-table-actions .app-btn,
+    .aws-console .register-full-page .resource-table-filters :is(input,select,.neo-select-button) { border-radius:4px!important; }
+    .aws-console .register-full-page .resource-table-actions .btn-launch:not(:disabled):not([aria-disabled=true]) {
+        background:#262420!important; border-color:#262420!important; color:#fff!important;
+    }
+    .aws-console .register-full-page .resource-table-actions .btn-launch:not(:disabled):hover { background:#000!important; }
+    .aws-console .register-full-page .resource-table-actions .btn-neutral:not(:disabled) {
+        border-color:#969189; color:#4c4942; background:transparent;
+    }
+    .aws-console .register-full-page .resource-table-menu { border-radius:4px; border-color:#b9b5ae; box-shadow:0 4px 18px #17141020; }
+    .register-refresh { display:inline-flex; align-items:center; justify-content:flex-end; order:-2; gap:8px; min-width:0; }
+    .register-updated { display:flex; flex-direction:column; text-align:right; color:#625e58; font-size:12px; font-weight:500; line-height:16px; }
+    .aws-console .register-full-page .register-refresh [data-resource-refresh] {
+        display:inline-flex; justify-content:center; align-items:center; order:0; width:32px; min-width:32px;
+        height:32px!important; padding:0; border:1px solid #949088; border-radius:4px!important; color:#4c4942; background:transparent;
+    }
+    .aws-console .register-full-page :is(.erp-table-scroll,.resource-split-layout,.erp-table) {
+        width:100%; min-width:0; margin-inline:0; border-radius:0; background:transparent;
+    }
+    .aws-console .register-full-page .erp-table :is(th,td) {
+        font-size:14px!important; line-height:20px!important; padding-inline:16px!important;
+    }
+    .aws-console .register-full-page .erp-table thead { position:sticky; top:0; z-index:4; }
+    .aws-console .register-full-page .erp-table thead th {
+        background:var(--register-canvas)!important; border-bottom:1px solid #e3e1de; color:#4c4942!important;
+    }
+    .aws-console .register-full-page .erp-table tbody td { background:var(--register-canvas); border-bottom-color:#e3e1de; }
+    .aws-console .register-full-page.resource-table-compact .erp-table tbody td:not([colspan]) { padding-block:3px!important; }
+    .aws-console .register-full-page .erp-table .resource-table-selection { padding-inline:12px!important; }
+    .aws-console .register-full-page .erp-table a.resource-table-id-link { text-decoration:underline; text-underline-offset:3px; }
+    .aws-console .register-full-page .erp-table .resource-table-sticky { box-shadow:none; }
+    .aws-console .register-full-page .table-scrolled-down thead { box-shadow:0 8px 12px -6px rgb(15 20 25 / 24%); }
+    .aws-console .register-full-page .table-scrolled-right .resource-table-pin-edge { filter:drop-shadow(4px 0 3px rgb(15 20 25 / 20%)); }
+    .aws-console .register-full-page .erp-table tr:is(.resource-table-selected,.coa-row-selected,.voucher-row-selected,.is-selected,[aria-selected=true]) > td {
+        background:#e9f4ff; box-shadow:inset 0 1px #0972d3,inset 0 -1px #0972d3;
+    }
+    .aws-console .register-full-page .erp-table tr:is(.resource-table-selected,.coa-row-selected,.voucher-row-selected,.is-selected,[aria-selected=true]) > td:first-child { border-left:1px solid #0972d3; }
+    .aws-console .register-full-page .erp-table tr:is(.resource-table-selected,.coa-row-selected,.voucher-row-selected,.is-selected,[aria-selected=true]) > td:last-child { border-right:1px solid #0972d3; }
+    .aws-console .register-full-page .resource-split-panel { background:var(--register-canvas); border-color:#d6d3cf; }
+    .aws-console .register-full-page .resource-split-panel .detail-facts {
+        grid-template-columns:repeat(auto-fit,minmax(min(100%,12rem),1fr)); background:transparent; gap:16px 20px;
+    }
+    .aws-console .register-full-page .resource-split-panel .detail-facts dt { font-weight:700; color:#625e58; }
+    .aws-console .register-full-page .resource-split-commands button {
+        min-width:32px; height:32px; border:0; border-radius:4px; background:transparent; color:#4c4942;
+    }
+    .aws-console .register-full-page .resource-split-commands button:hover { background:#ecebe9; }
+}
+@media screen and (max-width:767px) {
+    .aws-console .app-main:has(.register-full-page) { padding-inline:8px; }
+    .aws-console .register-full-page .app-table-titlebar h1 { flex-basis:100%; }
+    .aws-console .register-full-page .resource-table-tools > .resource-table-filters > label { flex-basis:100%; }
+    .aws-console .register-full-page .resource-table-filter-actions { margin-inline-start:auto; }
+}

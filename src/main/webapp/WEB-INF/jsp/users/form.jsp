@@ -17,7 +17,7 @@
 </div>
 <c:url var="saveUrl" value="${formAction}" />
 <c:url var="formSessionUrl" value="/admin/users/form-session" />
-<form:form modelAttribute="form" method="post" action="${saveUrl}" cssClass="fcms-form" data-resource-create="${formAction == '/admin/users'}" data-resource-form-page="true" data-user-permissions="true" data-form-session-url="${formSessionUrl}" data-form-session-user="${actorId}">
+<form:form modelAttribute="form" method="post" action="${saveUrl}" cssClass="fcms-form admin-user-access-form" data-resource-create="${formAction == '/admin/users'}" data-resource-form-page="true" data-user-permissions="true" data-form-unordered-fields="claims" data-form-session-url="${formSessionUrl}" data-form-session-user="${actorId}">
 <input type="hidden" name="${_csrf.parameterName}" value="${_csrf.token}">
 <form:hidden path="version" />
 <section class="erp-resource-section" aria-labelledby="users-form-section-1">
@@ -85,27 +85,70 @@
 <form:errors path="password" cssClass="fcms-error" />
 </div>
 </div></section>
-<section class="erp-resource-section" aria-labelledby="users-form-section-2">
-<h2 id="users-form-section-2">
-<spring:message code="users.claims" />
-</h2><div class="fcms-section-body">
 <input type="hidden" name="_claims" value="on">
 <input type="hidden" name="permissionsSubmitted" value="true">
-<div data-error-scope="claims"><div class="fcms-checks">
-<c:forEach items="${availableClaims}" var="claim" varStatus="permission">
-<c:set var="claimToken" value=" ${claim} " />
-<c:set var="inherited" value="${fn:contains(selectedDefaults, claimToken)}" />
-<c:set var="checked" value="${form.permissionsSubmitted ? form.claims.contains(claim) : inherited or form.claims.contains(claim)}" />
-<label>
-<input type="checkbox" id="claim-${permission.index}" name="claims" value="${fn:escapeXml(claim)}" data-role-permission<c:if test="${checked}"> checked</c:if>>
-<span class="fcms-permission-label">
-<c:out value="${claim}" />
-</span>
-</label>
-</c:forEach>
-</div>
-<form:errors path="claims" cssClass="fcms-error" /></div>
-</div></section>
+<section id="user-access-claims" class="erp-panel admin-user-edit-panel erp-table-wrap"
+         data-resource-table="user-permissions" data-table-pagination-mode="external"
+         data-table-page-size="10" data-aws-no-refresh="true" data-access-matrix data-error-scope="claims">
+    <div class="app-table-titlebar admin-user-section-header admin-user-section-header--actions">
+        <h2><spring:message code="users.permission.title"/> <span class="app-table-count" data-access-count></span></h2>
+        <div class="app-table-toolbar admin-user-section-actions">
+            <button type="button" class="admin-access-matrix-restore app-btn btn-neutral"
+                    data-restore-default-claims data-table-command><spring:message code="users.permission.restore"/></button>
+        </div>
+    </div>
+    <div class="aws-filter-toolbar resource-table-search">
+        <label><span class="sr-only"><spring:message code="users.permission.search"/></span>
+            <span class="access-matrix-search">
+                <svg viewBox="0 0 16 16" aria-hidden="true" focusable="false"><circle cx="6.5" cy="6.5" r="4.5"/><path d="m10 10 4 4"/></svg>
+                <input type="search" class="aws-control" data-access-search autocomplete="off"
+                       placeholder="<spring:message code='users.permission.search'/>" aria-controls="user-permission-table">
+            </span>
+        </label>
+    </div>
+    <div class="erp-table-scroll admin-claims-scroll">
+        <table id="user-permission-table" class="erp-table" data-table-sort-mode="none" data-table-sort-reason="editor">
+            <thead><tr>
+                <th scope="col" data-table-identifier data-access-sort="claim"><spring:message code="users.permission"/></th>
+                <c:forEach items="${permissionMatrix.actions()}" var="action">
+                    <th scope="col" data-table-column-locked data-access-sort="${fn:escapeXml(action)}">
+                        <spring:message code="users.permission.action.${action}" text="${action}"/>
+                    </th>
+                </c:forEach>
+            </tr></thead>
+            <tbody>
+            <c:forEach items="${permissionMatrix.rows()}" var="row">
+                <spring:message code="users.permission.resource.${row.key}" text="${row.key}" var="featureLabel" htmlEscape="false"/>
+                <tr data-claim-row data-claim-key="${fn:escapeXml(row.key)}">
+                    <th scope="row"><span class="access-matrix-name"><c:out value="${featureLabel}"/></span></th>
+                    <c:forEach items="${permissionMatrix.actions()}" var="action">
+                        <c:set var="claim" value="${row.value[action]}"/>
+                        <td data-claim-action="${fn:escapeXml(action)}"><c:choose><c:when test="${not empty claim}">
+                            <c:set var="claimToken" value=" ${claim} "/>
+                            <c:set var="inherited" value="${fn:contains(selectedDefaults, claimToken)}"/>
+                            <c:set var="checked" value="${form.permissionsSubmitted ? form.claims.contains(claim) : inherited or form.claims.contains(claim)}"/>
+                            <spring:message code="users.permission.action.${action}" text="${action}" var="actionLabel" htmlEscape="false"/>
+                            <input type="checkbox" name="claims" value="${fn:escapeXml(claim)}" data-role-permission
+                                   class="admin-cloud-checkbox" title="${fn:escapeXml(claim)}"
+                                   aria-label="<spring:message code='users.permission.allow'/> <c:out value='${featureLabel}'/> — <c:out value='${actionLabel}'/>"
+                                   <c:if test="${checked}">checked</c:if>>
+                        </c:when><c:otherwise>
+                            <span class="access-matrix-unavailable" aria-disabled="true">
+                                <span data-resource-status="STOPPED">
+                                    <svg viewBox="0 0 16 16" aria-hidden="true" focusable="false"><circle cx="8" cy="8" r="7"/><path d="M5 8H11"/></svg>
+                                    <spring:message code="users.permission.unavailable"/>
+                                </span>
+                            </span>
+                        </c:otherwise></c:choose></td>
+                    </c:forEach>
+                </tr>
+            </c:forEach>
+            </tbody>
+        </table>
+    </div>
+    <p data-access-empty hidden role="status"><spring:message code="users.permission.empty"/></p>
+    <form:errors path="claims" cssClass="fcms-error"/>
+</section>
 <form:errors path="" element="div" cssClass="fcms-alert" role="alert" />
 <form:errors path="version" element="div" cssClass="fcms-alert" role="alert"/><div class="fcms-form-actions">
 <a class="app-btn btn-neutral" href="<c:url value='/admin/users' />">
@@ -116,7 +159,7 @@
 </button>
 </div>
 </form:form>
-<script defer src="<c:url value='/js/user-permissions.js?v=20261117-editable-permissions1' />"></script>
+<script defer src="<c:url value='/js/user-permissions.js?v=20261201-access-matrix' />"></script>
 <script defer src="<c:url value='/js/password-visibility.js?v=20261116-password-eye1' />"></script>
 <script defer src="<c:url value='/js/user-form-session.js?v=20261117-cloudscape-notices1' />"></script>
 <%@ include file="/WEB-INF/jsp/shared/footer.jspf" %>

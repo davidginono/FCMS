@@ -192,6 +192,8 @@ public class SaccosPdfService {
     }
 
     private String money(BigDecimal value) {
-        return value.toPlainString();
+        return new java.text.DecimalFormat(
+                        "#,##0.00", java.text.DecimalFormatSymbols.getInstance(Locale.UK))
+                .format(value);
     }
 }

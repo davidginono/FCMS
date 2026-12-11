@@ -9,7 +9,7 @@
 <div class="fs-paper-meta"><strong><c:out value="${statementDocument.header().identity()}"/></strong><c:forEach items="${statementDocument.header().previewLines()}" var="value"><span><c:out value="${value}"/></span></c:forEach></div>
 </c:otherwise></c:choose>
 <table class="fs-table" data-table-sort-mode="none" data-table-sort-reason="financial-statement">
-<c:if test="${statementDocument.style()=='equity'}"><colgroup><c:forEach items="${statementDocument.columns()}" var="column"><col width="${column.weight()*100}%"></c:forEach></colgroup></c:if><thead><tr><c:forEach items="${statementDocument.columns()}" var="column" varStatus="cs">
+<c:if test="${statementDocument.style()=='equity'}"><colgroup><c:forEach items="${statementDocument.columns()}" var="column"><col width="${column.weight()*100}%"></c:forEach></colgroup></c:if><thead><%@ include file="/WEB-INF/jsp/accounting/statement-groups.jspf" %><tr><c:forEach items="${statementDocument.columns()}" var="column" varStatus="cs">
 <c:if test="${not statementPrint and cs.index==statementDocument.detailsBefore()}"><th class="fs-details" scope="col"><spring:message code="common.details"/></th></c:if>
 <th scope="col" class="${column.numeric()?'fs-number':''} ${cs.last and statementDocument.style()=='statement'?'fs-comparison':''}"><c:out value="${column.label()}"/></th>
 </c:forEach></tr></thead><tbody>

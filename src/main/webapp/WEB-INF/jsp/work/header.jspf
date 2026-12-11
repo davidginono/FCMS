@@ -1,0 +1,9 @@
+<%@ page pageEncoding="UTF-8" %>
+<%@ taglib prefix="c" uri="jakarta.tags.core" %>
+<c:set var="workTitle" value="${kind.title}"/>
+<c:if test="${staffWorkspace}">
+    <c:set var="workTitle" value="workspace.my.${kind.claim}"/>
+    <c:set var="breadcrumbLabel" value="${workTitle}"/>
+    <c:if test="${breadcrumbCollection}"><c:set var="breadcrumbCurrent" value="${workTitle}"/></c:if>
+</c:if>
+<%@ include file="/WEB-INF/jsp/shared/header.jspf" %>

@@ -66,7 +66,7 @@ public record SaccosRowDto(
     }
 
     public BigDecimal amountRemaining() {
-        return annualFee.subtract(amount);
+        return annualFee.subtract(amount).subtract(withholdingTax);
     }
 
     public BigDecimal revenueTotal() {

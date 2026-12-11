@@ -13,6 +13,9 @@ import java.util.*;
 
 @Service
 public class StatementDrillService {
+    private static final String INCOME_TAX_ACCOUNT = "exists(select 1 from"
+            + " gl_report_income_tax_accounts tax where tax.account_id=a.id)";
+
     private final JdbcTemplate db;
     private final StatementService statements;
     private final AccessService access;
@@ -169,42 +172,27 @@ public class StatementDrillService {
                     "gl.presentation.section." + section,
                     true);
         }
+        if (type.equals("income-statement")
+                && Set.of("gl.presentation.profitBeforeTax", "gl.presentation.incomeTax",
+                                "gl.presentation.profitAfterTax").contains(line)
+                && !Boolean.TRUE.equals(db.queryForObject(
+                        "select exists(select 1 from gl_report_income_tax_accounts)", Boolean.class)))
+            throw new IllegalArgumentException("error.missing");
+
         return switch (type + "/" + line) {
             case "income-statement/gl.income" ->
-                    new Plan(
-                            "a.classification='INCOME'",
-                            -1,
-                            "ACTIVITY",
-                            null,
-                            null,
-                            null,
-                            null,
-                            true,
-                            "PROFIT");
+                    profitActivity("a.classification='INCOME'", -1);
             case "income-statement/gl.expenses" ->
-                    new Plan(
-                            "a.classification='EXPENSE'",
-                            1,
-                            "ACTIVITY",
-                            null,
-                            null,
-                            null,
-                            null,
-                            true,
-                            "PROFIT");
+                    profitActivity("a.classification='EXPENSE' and not " + INCOME_TAX_ACCOUNT, 1);
+            case "income-statement/gl.presentation.profitBeforeTax" ->
+                    profitActivity("a.classification in ('INCOME','EXPENSE') and not " + INCOME_TAX_ACCOUNT, -1);
+            case "income-statement/gl.presentation.incomeTax" ->
+                    profitActivity(INCOME_TAX_ACCOUNT, 1);
             case "income-statement/report.profit",
+                    "income-statement/gl.presentation.profitAfterTax",
                     "changes-in-equity/report.profit",
                     "cash-flow/report.profit" ->
-                    new Plan(
-                            "a.classification in ('INCOME','EXPENSE')",
-                            -1,
-                            "ACTIVITY",
-                            null,
-                            null,
-                            null,
-                            null,
-                            true,
-                            "PROFIT");
+                    profitActivity("a.classification in ('INCOME','EXPENSE')", -1);
             case "balance-sheet/gl.class.ASSET" ->
                     new Plan("a.classification='ASSET'", 1, "CLOSING", null);
             case "balance-sheet/gl.class.LIABILITY" ->
@@ -254,13 +242,25 @@ public class StatementDrillService {
         };
     }
 
+    private static Plan profitActivity(String accounts, int sign) {
+        return new Plan(accounts, sign, "ACTIVITY", null, null, null, null, true, "PROFIT");
+    }
+
     private Plan equityPlan(String line) {
         var match =
                 java.util.regex.Pattern.compile(
-                                "matrix-(opening|closing|profit|CONTRIBUTION|DISTRIBUTION|TRANSFER|EARNINGS_TRANSFER|OCI|ADJUSTMENT|UNCLASSIFIED)-(all|retained|unclassified|component-[0-8])")
+                                "matrix-(opening|closing|profit|CONTRIBUTION|DISTRIBUTION|TRANSFER|EARNINGS_TRANSFER|OCI|ADJUSTMENT|UNCLASSIFIED|custom-[1-9][0-9]{0,17}-[0-9]{1,2})-(all|retained|unclassified|component-[0-8])")
                         .matcher(line);
         if (!match.matches()) throw new IllegalArgumentException("error.invalid");
         String key = match.group(1), scope = match.group(2);
+        String customCategory=null,customName=null;
+        if(key.startsWith("custom-")) {
+            var found=db.queryForList("select payload->>'category' category,payload->>'name' name,payload->>'nameSw' name_sw from gl_equity_reporting where kind='JOURNAL' and state='APPROVED' and payload->>'rowKey'=? order by id limit 1",key);
+            if(found.isEmpty())throw new IllegalArgumentException("error.missing");
+            customCategory=(String)found.getFirst().get("category");customName=(String)found.getFirst().get("name");
+            String translated=(String)found.getFirst().get("name_sw");
+            if(org.springframework.context.i18n.LocaleContextHolder.getLocale().getLanguage().equals("sw") && translated!=null && !translated.isBlank())customName=translated;
+        }
         var setup = equityReporting.effective();
         boolean retained =
                 scope.equals("all")
@@ -281,7 +281,7 @@ public class StatementDrillService {
         } else predicate = scope.equals("all") ? "a.classification='EQUITY'" : "false";
         String income = "a.classification in ('INCOME','EXPENSE')";
         if (key.equals("profit")) predicate = retained ? income : "false";
-        else if (retained && Set.of("opening", "closing", "EARNINGS_TRANSFER").contains(key))
+        else if (retained && (Set.of("opening", "closing", "EARNINGS_TRANSFER").contains(key) || "EARNINGS_TRANSFER".equals(customCategory)))
             predicate = "(" + predicate + ") or (" + income + ")";
         String period =
                 key.equals("opening") ? "OPENING" : key.equals("closing") ? "CLOSING" : "ACTIVITY";
@@ -302,8 +302,8 @@ public class StatementDrillService {
                                 ? "gl.closingBalance"
                                 : key.equals("profit")
                                         ? "report.profit"
-                                        : "gl.equity.movement." + key,
-                true,
+                                        : customName!=null?customName:"gl.equity.movement." + key,
+                customName==null,
                 category);
     }
 
@@ -371,7 +371,7 @@ public class StatementDrillService {
                                         + " er.target_id=coalesce(j.reverses_id,j.id) and"
                                         + " er.state='APPROVED' and"
                                         + " er.payload->>'category'='EARNINGS_TRANSFER')"
-                                : " and coalesce((select er.payload->>'category' from"
+                                : " and coalesce((select coalesce(nullif(er.payload->>'rowKey',''),er.payload->>'category') from"
                                         + " gl_equity_reporting er where er.kind='JOURNAL' and"
                                         + " er.target_id=coalesce(j.reverses_id,j.id) and"
                                         + " er.state='APPROVED'),'UNCLASSIFIED')=?")

@@ -102,6 +102,9 @@ public class FinancialStatementsController {
     @GetMapping("/trial-balance")
     public String trial(@ModelAttribute("query") TrialQuery q, Model m, Locale locale) {
         dates(q);
+        m.addAttribute("breadcrumbUrl", "/accounting/statements");
+        m.addAttribute("breadcrumbLabel", "gl.statements");
+        m.addAttribute("breadcrumbCurrent", "gl.trialBalance");
         m.addAttribute("baseUrl", "/accounting/trial-balance");
         m.addAttribute("resourceKey", "gl-trial");
         m.addAttribute("statementAdditionalSorts", Map.of("classification", "gl.classification"));

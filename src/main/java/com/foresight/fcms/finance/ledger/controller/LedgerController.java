@@ -1,30 +1,23 @@
 package com.foresight.fcms.finance.ledger.controller;
 
-import com.foresight.fcms.shared.controller.FormErrors;
-import org.springframework.web.servlet.mvc.support.RedirectAttributes;
-import com.foresight.fcms.shared.controller.ResourceFeedback;
-import com.foresight.fcms.client.service.ClientDirectoryService;
-import com.foresight.fcms.finance.ledger.dto.LedgerForm;
 import com.foresight.fcms.finance.ledger.dto.LedgerQuery;
 import com.foresight.fcms.finance.ledger.model.LedgerKind;
 import com.foresight.fcms.finance.ledger.service.LedgerService;
 
-import jakarta.validation.Valid;
 
 import org.springframework.stereotype.Controller;
 import org.springframework.ui.Model;
-import org.springframework.validation.BindingResult;
 import org.springframework.web.bind.annotation.*;
 
 @Controller
-@RequestMapping("/finance/{ledger:petty-cash|cloud-backup|bulk-sms}")
+@RequestMapping("/finance/{ledger:petty-cash|bulk-sms}")
 public class LedgerController {
     private final LedgerService ledger;
-    private final ClientDirectoryService clients;
+    private final com.foresight.fcms.accounting.service.PettyCashService pettyCash;
 
-    public LedgerController(LedgerService ledger, ClientDirectoryService clients) {
+    public LedgerController(LedgerService ledger, com.foresight.fcms.accounting.service.PettyCashService pettyCash) {
         this.ledger = ledger;
-        this.clients = clients;
+        this.pettyCash = pettyCash;
     }
 
     @ModelAttribute
@@ -42,6 +35,15 @@ public class LedgerController {
             Model m,
             jakarta.servlet.http.HttpServletRequest request) {
         var k = LedgerKind.from(ledger);
+        if (k == LedgerKind.PETTY) {
+            if (request.getParameter("sort") == null) q.setSort("date");
+            var workspace = pettyCash.workspace(q);
+            m.addAttribute("resourceKey", "petty-cash-" + q.getStatus().toLowerCase(java.util.Locale.ROOT));
+            m.addAttribute("cashbook", workspace);
+            m.addAttribute("records", workspace.records());
+            m.addAttribute("today", workspace.today());
+            return "ledger/petty-cash";
+        }
         if (k == LedgerKind.BULK
                 && request.getParameter("year") == null
                 && q.getFrom() == null
@@ -59,52 +61,14 @@ public class LedgerController {
         return "ledger/index";
     }
 
-    @GetMapping("/reconciliation")
-    public String reconciliation(@PathVariable String ledger, Model m) {
-        m.addAttribute("reconciliations", this.ledger.reconcile());
-        return "ledger/reconciliation";
+    @RequestMapping(path = {"/new", ""}, method = {RequestMethod.POST})
+    public void retiredPost() {
+        throw new org.springframework.web.server.ResponseStatusException(org.springframework.http.HttpStatus.GONE);
     }
 
     @GetMapping("/new")
-    public String create(
-            @PathVariable String ledger,
-            @RequestParam(defaultValue = "") String operation,
-            Model m) {
-        var kind = LedgerKind.from(ledger);
-        if (kind == LedgerKind.BULK
-                        && !java.util.Set.of("STOCK_PURCHASE", "CLIENT_SALE").contains(operation)
-                || kind == LedgerKind.PETTY
-                        && !java.util.Set.of("DEPOSIT", "WITHDRAWAL").contains(operation))
-            return "redirect:" + kind.getRoute();
-        var form = new LedgerForm();
-        form.setOperation(operation);
-        if (kind == LedgerKind.BULK) form.setCategory(operation);
-        m.addAttribute("form", form);
-        m.addAttribute("clients", clients.saccos("", null));
-        m.addAttribute("formAction", LedgerKind.from(ledger).getRoute());
-        return "ledger/form";
-    }
-
-    @PostMapping
-    public String post(
-            @PathVariable String ledger,
-            @Valid @ModelAttribute("form") LedgerForm f,
-            BindingResult b,
-            Model m, RedirectAttributes redirect) {
-        var k = LedgerKind.from(ledger);
-        if (!b.hasErrors())
-            try {
-                long saved = this.ledger.post(k, f);
-                return ResourceFeedback.success(redirect, k.getRoute(), "feedback.entryRecorded", k.getRoute() + "/" + saved);
-            } catch (IllegalArgumentException e) {
-                if ("error.insufficient".equals(e.getMessage())) b.rejectValue(k == LedgerKind.BULK ? "units" : "amount", "error.insufficient");
-                else FormErrors.reject(b, e, "error.invalid");
-            } catch (org.springframework.dao.DataAccessException e) {
-                b.reject("error.conflict");
-            }
-        m.addAttribute("clients", clients.saccos("", f.getClientId()));
-        m.addAttribute("formAction", k.getRoute());
-        return "ledger/form";
+    public void retiredForm() {
+        throw new org.springframework.web.server.ResponseStatusException(org.springframework.http.HttpStatus.GONE);
     }
 
     @GetMapping("/{id}")

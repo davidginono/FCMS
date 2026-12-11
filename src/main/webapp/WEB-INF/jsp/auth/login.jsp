@@ -10,17 +10,23 @@
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>FCMS</title>
 <link rel="stylesheet" href="<c:url value='/css/app.css'/>">
-<link rel="stylesheet" href="<c:url value='/css/workspaces.css?v=20261116-password-eye1'/>">
+<link rel="stylesheet" href="<c:url value='/css/workspaces.css?v=20261206-login'/>">
 <script defer src="<c:url value='/js/password-visibility.js?v=20261116-password-eye1'/>"></script>
 <link rel="stylesheet" href="<c:url value='/css/notifications.css?v=20261117-cloudscape-notices1'/>">
+<c:if test="${not empty resourceNotice}">
+<script defer src="<c:url value='/js/app.js?v=20261119-breadcrumbs'/>"></script>
+</c:if>
 </head>
 <body>
-<main class="app-auth-shell">
-<section class="app-auth-card">
-<h1 class="app-auth-title">FCMS</h1>
-<h2>
-<spring:message code="auth.title" />
-</h2>
+<main class="app-auth-shell" id="main-content" tabindex="-1">
+<section class="app-auth-card fcms-login">
+<h1 class="app-auth-title">FCMS · <spring:message code="auth.title" /></h1>
+<%@ include file="/WEB-INF/jsp/reusableuicomponents/resource-notice.jspf" %>
+<c:if test="${param.expired != null}">
+<div class="fcms-alert" data-message-type="warning" role="alert">
+<spring:message code="auth.sessionExpired" />
+</div>
+</c:if>
 <c:if test="${param.error!=null}">
 <div class="fcms-alert" role="alert">
 <spring:message code="auth.failed" />
@@ -54,16 +60,21 @@
 </div>
 </div>
 <div class="fcms-form-actions">
-<button class="app-btn btn-neutral" type="submit">
-<spring:message code="auth.signIn" />
-</button>
+<a href="<c:url value='/password/forgot'/>"><spring:message code="password.forgot" /></a>
+<button class="app-btn btn-launch" type="submit"><spring:message code="auth.signIn" /></button>
 </div>
 </form>
-<a href="<c:url value='/password/forgot'/>">
-<spring:message code="password.forgot" />
-</a>
-<div>
-<a href="?lang=en">English</a> · <a href="?lang=sw">Kiswahili</a>
+<c:url value="/login" var="englishLogin">
+<c:param name="lang" value="en"/>
+<c:if test="${param.expired != null}"><c:param name="expired" value="1"/></c:if>
+</c:url>
+<c:url value="/login" var="swahiliLogin">
+<c:param name="lang" value="sw"/>
+<c:if test="${param.expired != null}"><c:param name="expired" value="1"/></c:if>
+</c:url>
+<div class="fcms-login-languages">
+<a lang="en" hreflang="en" aria-current="${pageContext.response.locale.language eq 'en'}" href="<c:out value='${englishLogin}'/>">English</a>
+<a lang="sw" hreflang="sw" aria-current="${pageContext.response.locale.language eq 'sw'}" href="<c:out value='${swahiliLogin}'/>">Kiswahili</a>
 </div>
 </section>
 </main>

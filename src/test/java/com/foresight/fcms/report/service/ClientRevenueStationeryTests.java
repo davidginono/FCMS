@@ -40,6 +40,7 @@ class ClientRevenueStationeryTests {
             this.source = source;
             return super.table(source);
         }
+
     }
 
     final ProofRenderer renderer = new ProofRenderer();

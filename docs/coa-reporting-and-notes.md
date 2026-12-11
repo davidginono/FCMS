@@ -10,6 +10,16 @@ Only actual level-two Asset/Liability groups accept current/non-current reportin
 
 Income and position group the exact FCMS figures by actual family. Unclassified balances remain visible. Notes use the original five-column portrait paper, ordered note numbers, account-level amounts, deduplicated narratives and totals; income/expense notes use selected-period movement and balance-sheet notes use closing amounts. Unavailable prior history remains distinct from zero. Authorized group/section/account/transaction drills retain selected dates.
 
+## Income tax on the GL Income Statement
+
+Open each income tax posting account in the Chart of Accounts and use **Reporting → Propose reporting setup → Report section → Income tax expense**. An independent reviewer approves the proposal. Use this section for each expense account that records current or deferred income tax recognized in profit or loss. The **Other expense** option removes the designation through the same review workflow. The mapping applies to the current and comparison periods of each report and retains the approved revision in report provenance.
+
+The report deducts income tax from the pre-tax result using signed posted movement and the existing earnings-transfer exclusion. The pre-tax expense subtotal and its family drills exclude mapped tax accounts. The after-tax result equals the existing GL period result. Before any accounts are mapped, the report retains the surplus/deficit and shows the pre-tax result and tax expense as unavailable. A reviewed mapping with zero net movement shows zero. V66 adds the reporting option without assigning existing accounts or changing ledger entries.
+
+After the first tax proposal is recorded, keep V66 and use an application build that can display `INCOME_TAX` revisions when rolling back report presentation.
+
+## Original review and verification
+
 V24 adds reporting metadata, constraints/triggers, partial current/pending uniqueness, bounded history indexing and an approved inheritance projection. It does not alter monetary tables. Short service transactions lock the account consistently, enforce account/base/revision versions and request idempotency, and include audit writes. A failure writing the approval audit rolls back both approval and retirement. The report snapshot uses repeatable read and one bounded mapping projection rather than per-account metadata queries. No new dependencies, application executors, cache or throughput claim.
 
 Initial checks: 26 focused tests passed. The expanded real PostgreSQL workflow suite passed 13 checks after adding audit-failure rollback; both runs are retained separately. All 24 migrations applied to isolated schemas in fcms_codex_verify_reporting_20261113_a. Journal/line content hashes matched before and after each reporting workflow. Live HTTP/JSP coverage includes review, value preservation, CSRF, ownership/claims, literal escaped narratives and localized preview/print/PDF routes.

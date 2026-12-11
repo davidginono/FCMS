@@ -22,10 +22,22 @@ public final class EquityReporting {
         }
     }
 
-    public record Setup(List<Component> components) {
+    public record MovementRow(String name, String nameSw, Category category, String key) {
+        public MovementRow(String name,String nameSw,Category category) {this(name,nameSw,category,"");}
+    }
+
+    public record Classification(Category category, String rowKey, String name, String nameSw) {
+        public Classification(Category category) { this(category, "", "", ""); }
+    }
+
+    public record Option(String value, Classification classification) {}
+
+    public record Setup(List<Component> components, List<MovementRow> movements) {
         public Setup {
             components = List.copyOf(components);
+            movements = movements == null ? List.of() : List.copyOf(movements);
         }
+        public Setup(List<Component> components) { this(components, List.of()); }
 
         public static Setup empty() {
             return new Setup(List.of());
@@ -37,13 +49,20 @@ public final class EquityReporting {
             Category category,
             boolean previous,
             BigDecimal debit,
-            BigDecimal credit) {
+            BigDecimal credit, String rowKey, String name, String nameSw) {
+        public Movement(long accountId, Category category, boolean previous, BigDecimal debit, BigDecimal credit) {
+            this(accountId, category, previous, debit, credit, "", "", "");
+        }
+        public String key() { return rowKey == null || rowKey.isBlank() ? category.name() : rowKey; }
         public BigDecimal signed() {
             return debit.subtract(credit);
         }
     }
 
-    public record MatrixRow(String key, Map<String, BigDecimal> values, BigDecimal total) {
+    public record MatrixRow(String key, Map<String, BigDecimal> values, BigDecimal total, String name, String nameSw) {
+        public MatrixRow(String key, Map<String, BigDecimal> values, BigDecimal total) {
+            this(key, values, total, "", "");
+        }
         public MatrixRow {
             values = Map.copyOf(values);
         }

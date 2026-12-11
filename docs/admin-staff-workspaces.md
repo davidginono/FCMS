@@ -6,10 +6,10 @@ Migration `V28__personal_staff_workspace.sql` separates workspace access from bu
 
 | Workspace | Login destination | Records and actions |
 | --- | --- | --- |
-| Admin | `/admin/dashboard` | Existing modules, limited by their individual read/write/review/export claims and existing approval rules |
-| Staff | `/staff/dashboard` | Own tasks, activity reports, leave requests and expenses; personal account settings remain in the profile menu |
+| Admin | `/overview` with dashboard.read, otherwise `/admin/users` with user access | Existing modules, limited by their individual read/write/review/export claims and existing approval rules |
+| Staff | `/overview` | Own tasks, activity reports, leave requests and expenses; personal account settings remain in the profile menu |
 
-`/dashboard` remains a compatibility entrypoint and renders the current workspace. The opposite workspace dashboard returns 403. Successful login clears any saved request and authentication error, preserves Spring's session-fixation protection and always opens the assigned workspace.
+`/dashboard` redirects existing bookmarks to the authorized home. The opposite workspace dashboard returns 403. Successful login clears any saved request and authentication error, preserves Spring's session-fixation protection and always opens the assigned workspace.
 
 `WorkspaceClaims.effective` is shared by login authorities and the database-backed `AccessService.Actor`. Without an explicit `workspace.admin` grant, effective capabilities are limited to personal dashboard/account access, the four workflows' read/write permissions and bounded client-name lookup. Legacy or accidental company-wide read, assignment, review, financial, export and administration grants cannot enlarge staff scope. A custom administrative account needs **both** `workspace.admin` and each intended capability; the workspace claim grants no module permissions itself. Account/permission changes continue to revoke sessions after commit; service guards also re-read active status and effective claims. The last-administrator safeguard counts only active accounts with both workspace access and user-management permission.
 

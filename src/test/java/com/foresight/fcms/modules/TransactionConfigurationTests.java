@@ -6,7 +6,6 @@ import static org.junit.jupiter.api.Assertions.*;
 
 import com.foresight.fcms.accounting.dto.*;
 import com.foresight.fcms.accounting.service.*;
-import com.foresight.fcms.finance.ledger.dto.LedgerForm;
 import com.foresight.fcms.finance.ledger.model.LedgerKind;
 import com.foresight.fcms.finance.ledger.service.LedgerService;
 import com.foresight.fcms.shared.dto.RegisterQuery;
@@ -25,7 +24,6 @@ import org.springframework.security.authentication.UsernamePasswordAuthenticatio
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.test.context.*;
 
-import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.util.*;
 import java.util.concurrent.*;
@@ -33,7 +31,7 @@ import java.util.concurrent.*;
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
 @EnabledIfEnvironmentVariable(
         named = "FCMS_TEST_DB_URL",
-        matches = "jdbc:postgresql://127.0.0.1:5432/fcms_codex_verify_.*")
+        matches = "jdbc:postgresql://127[.]0[.]0[.]1:[0-9]{1,5}/fcms_codex_verify_[a-zA-Z0-9_]+")
 @TestInstance(TestInstance.Lifecycle.PER_CLASS)
 @TestMethodOrder(MethodOrderer.OrderAnnotation.class)
 @Import(TransactionConfigurationTests.UpgradeFixture.class)
@@ -290,7 +288,8 @@ class TransactionConfigurationTests {
                                 + " where id=?",
                         String.class,
                         oldMapping));
-        assertEquals(journalSnapshot, json(db, "gl_journals", oldJournal));
+        assertEquals(journalSnapshot, db.queryForObject("select (to_jsonb(j)-'client_direct_policy_id')::text from gl_journals j where id=?",String.class,oldJournal));
+        assertNull(db.queryForObject("select client_direct_policy_id from gl_journals where id=?",Long.class,oldJournal));
         assertEquals(
                 linkSnapshot,
                 db.queryForObject(
@@ -368,18 +367,19 @@ class TransactionConfigurationTests {
     @Order(3)
     void multipleTemplatesRequireAnExplicitChoiceAndRetainExactReversals() {
         actor(1);
-        long tx = config.createTransaction(transaction("SECOND-INCOME"));
-        long mapping = proposal(tx);
+        // Ordinary new transactions use MANUAL_JOURNAL. This fixture represents a retained
+        // specialised source classification, which still requires explicit template selection.
+        long tx=db.queryForObject("insert into gl_transactions(activity_id,code,name,description,source_event,created_by,request_key,payload_hash) values (?,'SECOND-INCOME','Retained second income','Synthetic','INCOME_IN',1,?,?) returning id",Long.class,activity(),UUID.randomUUID(),"d".repeat(64));
+        var retained=transaction("SECOND-INCOME");retained.setTransactionId(tx);retained.setEvent("INCOME_IN");
+        long mapping=templates.create(retained);
         approve(tx, mapping);
         actor(4);
-        var f = new LedgerForm();
-        f.setDate(TODAY);
-        f.setAmount(new BigDecimal("2.35"));
-        f.setDescription("Multiple transaction fixture");
-        f.setCategory("Other");
-        f.setReference("CHOICE");
-        f.setPaymentMode("BANK");
-        long source = ledger.post(LedgerKind.INCOME, f);
+        var movement = new AccountingHistoryFixtures.LedgerMovement("2.35", "Multiple transaction fixture", "Other");
+        movement.date = TODAY;
+        movement.reference = "CHOICE";
+        movement.paymentMode = "BANK";
+        long source = AccountingHistoryFixtures.ledgerEntry(db, LedgerKind.INCOME, movement,
+                SecurityContextHolder.getContext().getAuthentication().getName());
         actor(3);
         var item = sources.find("LEDGER_INCOME", source);
         assertEquals("READY", item.coverage());
@@ -430,7 +430,8 @@ class TransactionConfigurationTests {
         actor(1);
         journals.transition(reversal, 1, "post", "Independent exact reversal review");
         assertEquals("POSTED", journals.find(reversal).state());
-        assertEquals(journalSnapshot, json(db, "gl_journals", oldJournal));
+        assertEquals(journalSnapshot, db.queryForObject("select (to_jsonb(j)-'client_direct_policy_id')::text from gl_journals j where id=?",String.class,oldJournal));
+        assertNull(db.queryForObject("select client_direct_policy_id from gl_journals where id=?",Long.class,oldJournal));
     }
 
     @Test
@@ -500,8 +501,11 @@ class TransactionConfigurationTests {
     @Order(5)
     void claimsAndInactiveParentsAreEnforcedAtTheServiceBoundary() {
         actor(1);
-        long tx = config.createTransaction(transaction("PARENT-GUARD")), mapping = proposal(tx);
-        long parent = activity();
+        var parentForm=new ActivityForm();parentForm.setName("Isolated parent guard");long parent=config.createActivity(parentForm);
+        var child=transaction("PARENT-GUARD");child.setActivityId(parent);
+        long tx = config.createTransaction(child), mapping = proposal(tx);
+        assertThrows(IllegalArgumentException.class,()->config.activityState(parent,config.activity(parent).version(),false,"Active child blocks parent suspension"));
+        config.transactionState(tx,config.transaction(tx).version(),false,"Suspend child before parent");
         config.activityState(
                 parent, config.activity(parent).version(), false, "Synthetic parent suspension");
         try {
@@ -525,7 +529,7 @@ class TransactionConfigurationTests {
                     "cancel",
                     "Retain cancelled inactive proposal");
             assertEquals("CANCELLED", templates.find(mapping).state());
-            assertTrue(templates.choices("INCOME_IN", "", 0).items().isEmpty());
+            assertFalse(templates.choices("MANUAL_JOURNAL", "", 0).items().stream().anyMatch(choice->choice.id()==mapping));
         } finally {
             actor(1);
             config.activityState(

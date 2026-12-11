@@ -107,7 +107,8 @@ class ApplicationErrorHttpTests {
         assertEquals(302, send(client, "/login", csrf(login.body())
                 + "&email=fixture%40test.invalid&password=SyntheticPassword123%21", "text/html").statusCode());
         String token = csrf(send(client, "/login", null, "text/html").body());
-        for (String base : java.util.List.of("/accounting/books", "/accounting/periods", "/accounting/equity-reporting")) {
+        for (String base : java.util.List.of("/accounting/books", "/accounting/periods", "/accounting/equity-reporting",
+                "/accounting/legacy-finance")) {
             for (String suffix : java.util.List.of("", "/new", "/edit", "/1", "/approve", "/1/state", "/1/decision", "/movements", "/movements/1", "/print.pdf", "/export.csv")) {
                 String path = base + suffix;
                 var gone = send(client, path, null, "text/html");
@@ -145,7 +146,7 @@ class ApplicationErrorHttpTests {
         var rejected = send(client, "/logout", "_csrf=stale", "text/html");
         assertEquals(403, rejected.statusCode());
         assertTrue(rejected.body().contains("Logout could not be completed."), rejected.body());
-        assertTrue(rejected.body().contains("href=\"/fcms/dashboard\""));
+        assertTrue(rejected.body().contains("href=\"/fcms/\""));
         assertTrue(rejected.body().contains("Try logging out again"));
         assertFalse(rejected.body().contains("Whitelabel"));
         assertEquals(200, send(client, "/dashboard", null, "text/html").statusCode());

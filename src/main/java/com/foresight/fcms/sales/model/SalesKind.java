@@ -1,21 +1,14 @@
 package com.foresight.fcms.sales.model;
 
-import java.util.List;
-
 public enum SalesKind {
-    PROSPECT("prospects", "sales.prospect", List.of("SACCOS", "AMCOS", "UNION")),
-    INVOICE(
-            "invoices",
-            "sales.invoice",
-            List.of("SACCOS", "AMCOS", "UNION", "MICROFINANCE", "OTHER"));
+    PROSPECT("prospects", "sales.prospect"),
+    INVOICE("invoices", "sales.invoice");
     private final String workspace;
     private final String claim;
-    private final List<String> types;
 
-    SalesKind(String workspace, String claim, List<String> types) {
+    SalesKind(String workspace, String claim) {
         this.workspace = workspace;
         this.claim = claim;
-        this.types = types;
     }
 
     public String getRoute() {
@@ -28,10 +21,6 @@ public enum SalesKind {
 
     public String getTitle() {
         return claim + ".title";
-    }
-
-    public List<String> getTypes() {
-        return types;
     }
 
     public static SalesKind from(String workspace) {

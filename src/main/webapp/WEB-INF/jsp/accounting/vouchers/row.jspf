@@ -1,31 +1,67 @@
 <section class="voucher-row" data-voucher-row aria-labelledby="voucher-row-title-${n.index}">
 
-<div class="voucher-row-toolbar"><h3 id="voucher-row-title-${n.index}"><spring:message code="voucher.transaction"/> <span data-row-number>${n.index+1}</span></h3><button type="button" class="app-btn btn-neutral" data-remove-voucher-row><spring:message code="common.remove"/></button></div>
+<c:set var="effectiveActivity" value="${empty row.activityId ? voucherForm.activityId : row.activityId}"/>
+<div class="voucher-row-toolbar"><h3 id="voucher-row-title-${n.index}"><spring:message code="voucher.transaction"/> <span data-row-number>${n.index+1}</span><c:forEach items="${selectedActivities}" var="a"><c:if test="${a.id() eq effectiveActivity}"> <c:out value="${a.name()}"/></c:if></c:forEach></h3><button type="button" class="app-btn btn-neutral" data-remove-voucher-row><spring:message code="common.remove"/></button></div>
 
 <div class="voucher-grid">
+<c:set var="effectiveActivity" value="${empty row.activityId ? voucherForm.activityId : row.activityId}"/>
 
-<div class="fcms-field" data-configured-row data-error-scope="mapping-${n.index}" ${empty voucherForm.activityId?'hidden':''}><label for="mapping-${n.index}"><spring:message code="config.transaction"/></label>
+<form:hidden path="rows[${n.index}].activityId" data-row-activity="true"/>
+<form:errors path="rows[${n.index}].activityId" cssClass="fcms-error"/>
+<div class="fcms-field" data-sms-unit-field data-sms-activities="${smsActivityIds}"
+        ${not fn:contains(','.concat(smsActivityIds).concat(','), ','.concat(effectiveActivity).concat(',')) ? 'hidden' : ''}>
+    <label for="sms-units-${n.index}"><spring:message code="ledger.units"/></label>
+    <form:input path="rows[${n.index}].smsUnits" id="sms-units-${n.index}" type="number" min="0" max="1000000000" step="1"
+        disabled="${not fn:contains(','.concat(smsActivityIds).concat(','), ','.concat(effectiveActivity).concat(','))}"/>
+    <form:errors path="rows[${n.index}].smsUnits" cssClass="fcms-error"/>
+</div>
+<div class="fcms-field" data-configured-row data-error-scope="mapping-${n.index}" ${empty effectiveActivity?'hidden':''}><label for="mapping-${n.index}"><spring:message code="config.transaction"/></label>
 
-<select id="mapping-${n.index}" data-voucher-mapping data-choice-url="${pageContext.request.contextPath}${baseUrl}/choices?activityId=${voucherForm.activityId}" data-choice-voucher="true"><option value=""><spring:message code="voucher.chooseTransaction"/></option><c:forEach items="${mappingChoices}" var="option"><option value="${option.id()}:${option.component()}" data-debit="${option.debitAccountId()}" data-credit="${option.creditAccountId()}" data-flow="${option.cashFlow()}" ${row.mappingId==option.id() and row.component==option.component()?'selected':''}><c:out value="${option.name()}"/> · <spring:message code="voucher.component.${option.component()}"/></option></c:forEach></select>
+<select id="mapping-${n.index}" name="rows[${n.index}].transactionChoice" ${empty effectiveActivity?'disabled':''} data-voucher-mapping data-choice-url="${pageContext.request.contextPath}${baseUrl}/choices?activityId=${effectiveActivity}" data-choice-voucher="true"><option value=""><spring:message code="voucher.chooseTransaction"/></option><c:forEach items="${mappingChoices}" var="option"><c:if test="${option.activityId() eq effectiveActivity}"><option value="${option.id()}:${option.component()}" data-debit="${option.debitAccountId()}" data-credit="${option.creditAccountId()}" data-flow="${option.cashFlow()}" ${row.mappingId==option.id() and row.component==option.component()?'selected':''}><c:out value="${option.name()}"/> · <spring:message code="voucher.component.${option.component()}"/></option></c:if></c:forEach></select>
 
-<form:hidden path="rows[${n.index}].mappingId"/><form:hidden path="rows[${n.index}].component"/><form:errors path="rows[${n.index}].mappingId" cssClass="fcms-error"/><form:errors path="rows[${n.index}].component" cssClass="fcms-error"/></div>
+<form:errors path="rows[${n.index}].transactionChoice" cssClass="fcms-error"/><form:errors path="rows[${n.index}].mappingId" cssClass="fcms-error"/><form:errors path="rows[${n.index}].component" cssClass="fcms-error"/></div>
 
-<div class="fcms-field" data-manual-description ${not empty voucherForm.activityId?'hidden':''}><label for="description-${n.index}"><spring:message code="common.description"/></label><form:input path="rows[${n.index}].description" id="description-${n.index}" disabled="${not empty voucherForm.activityId}" maxlength="500" required="required"/><form:errors path="rows[${n.index}].description" cssClass="fcms-error"/></div>
+<c:if test="${voucherKind ne 'JOURNAL' and not voucherForm.pettyCashExpense}">
+<div class="fcms-field" data-cash-choice data-group="${cashGroup}" ${empty effectiveActivity?'hidden':''}>
+<label for="cash-${n.index}"><spring:message code="catalog.cashAccount"/></label>
+<select id="cash-${n.index}" name="rows[${n.index}].cashAccountId" data-choice-url="${pageContext.request.contextPath}${baseUrl}/accounts?purpose=MONEY" ${empty effectiveActivity?'disabled':''}>
+<option value=""></option><c:forEach items="${cashChoices}" var="cash"><option value="${cash.id()}" ${cash.id() eq row.cashAccountId?'selected':''}><c:out value="${cash.name()}"/></option></c:forEach>
+</select><form:errors path="rows[${n.index}].cashAccountId" cssClass="fcms-error"/></div>
+</c:if>
+<div class="fcms-field" data-manual-description ${not empty effectiveActivity?'hidden':''}><label for="description-${n.index}"><spring:message code="common.description"/></label><form:input path="rows[${n.index}].description" id="description-${n.index}" disabled="${not empty effectiveActivity}" maxlength="500" required="required"/><form:errors path="rows[${n.index}].description" cssClass="fcms-error"/></div>
 
-<div class="fcms-field" data-configured-amount ${empty voucherForm.activityId?'hidden':''}><label for="amount-${n.index}"><spring:message code="common.amount"/></label><form:input path="rows[${n.index}].amount" id="amount-${n.index}" type="${empty voucherForm.activityId?'hidden':'number'}" disabled="${empty voucherForm.activityId}" min="0.01" max="999999999999.99" step="0.01" inputmode="decimal" required="required" data-voucher-amount="true"/><form:errors path="rows[${n.index}].amount" cssClass="fcms-error"/></div>
+<c:if test="${voucherKind eq 'RECEIPT'}">
+    <c:set var="openServiceBalance" value="${openServiceBalances.get(effectiveActivity)}"/>
+    <dl class="resource-table-totals" data-open-service-balance aria-live="polite" ${empty openServiceBalance ? 'hidden' : ''}>
+        <div><dt><spring:message code="service.expected"/></dt><dd data-balance-value="expected"><fmt:formatNumber value="${openServiceBalance.expected()}" minFractionDigits="2" maxFractionDigits="2"/></dd></div>
+        <div><dt><spring:message code="service.received"/></dt><dd data-balance-value="received"><fmt:formatNumber value="${openServiceBalance.received()}" minFractionDigits="2" maxFractionDigits="2"/></dd></div>
+        <div><dt><spring:message code="service.outstanding"/></dt><dd data-balance-value="outstanding"><fmt:formatNumber value="${openServiceBalance.outstanding()}" minFractionDigits="2" maxFractionDigits="2"/></dd></div>
+    </dl>
+</c:if>
+<div class="fcms-field" data-configured-amount ${empty effectiveActivity?'hidden':''}><label for="amount-${n.index}"><spring:message code="common.amount"/></label><form:input path="rows[${n.index}].amount" id="amount-${n.index}" type="${empty effectiveActivity?'hidden':'number'}" disabled="${empty effectiveActivity}" min="0.01" max="999999999999.99" step="0.01" inputmode="decimal" required="required" data-voucher-amount="true"/><form:errors path="rows[${n.index}].amount" cssClass="fcms-error"/></div>
 
 
 
 </div>
-<div data-manual-row ${not empty voucherForm.activityId?'hidden':''}>
+<fieldset class="voucher-manual-fields" data-manual-row ${not empty effectiveActivity?'hidden disabled':''}>
 <div data-split-list><c:forEach items="${row.entries}" var="entry" varStatus="e"><div class="voucher-split-entry" data-split-entry>
 <form:hidden path="rows[${n.index}].entries[${e.index}].side" data-entry-field="side"/>
-<div class="fcms-field"><label for="entry-account-${n.index}-${e.index}"><spring:message code="gl.mapping.${entry.side=='DEBIT'?'debit':'credit'}Account"/></label><form:select path="rows[${n.index}].entries[${e.index}].accountId" id="entry-account-${n.index}-${e.index}" data-entry-field="accountId" data-choice-url="${pageContext.request.contextPath}${baseUrl}/accounts?purpose=${voucherKind=='JOURNAL'?'':(voucherKind=='RECEIPT' and entry.side=='DEBIT') or (voucherKind=='PAYMENT' and entry.side=='CREDIT')?'MONEY':'OTHER'}"><form:option value=""/><form:options items="${accounts}" itemValue="id" itemLabel="name"/></form:select><form:errors path="rows[${n.index}].entries[${e.index}].accountId" cssClass="fcms-error"/></div>
+<spring:bind path="voucherForm.rows[${n.index}].entries[${e.index}].accountId"><c:set var="entryAccountInvalid" value="${status.error}"/></spring:bind><c:set var="entryAccountErrorId" value="entry-account-${n.index}-${e.index}-error"/>
+<div class="fcms-field"><label for="entry-account-${n.index}-${e.index}"><spring:message code="gl.mapping.${entry.side=='DEBIT'?'debit':'credit'}Account"/></label><form:select path="rows[${n.index}].entries[${e.index}].accountId" id="entry-account-${n.index}-${e.index}" aria-invalid="${entryAccountInvalid}" aria-describedby="${entryAccountInvalid?entryAccountErrorId:''}" data-entry-field="accountId" data-choice-url="${pageContext.request.contextPath}${baseUrl}/accounts?purpose=${voucherForm.pettyCashExpense?(entry.side=='DEBIT'?'EXPENSE':'PETTY'):voucherKind=='JOURNAL'?'':(voucherKind=='RECEIPT' and entry.side=='DEBIT') or (voucherKind=='PAYMENT' and entry.side=='CREDIT')?'MONEY':'OTHER'}"><form:option value=""/><c:choose><c:when test="${voucherForm.pettyCashExpense}"><c:forEach items="${accounts}" var="accountOption"><c:if test="${entry.side=='DEBIT'?accountOption.classification()=='EXPENSE':accountOption.id()==pettyCashAccount.id()}"><form:option value="${accountOption.id()}"><c:out value="${accountOption.name()}"/></form:option></c:if></c:forEach></c:when><c:otherwise><form:options items="${accounts}" itemValue="id" itemLabel="name"/></c:otherwise></c:choose></form:select><form:errors path="rows[${n.index}].entries[${e.index}].accountId" id="${entryAccountErrorId}" cssClass="fcms-error"/></div>
 <div class="fcms-field"><label for="entry-amount-${n.index}-${e.index}"><spring:message code="common.amount"/></label><form:input path="rows[${n.index}].entries[${e.index}].amount" id="entry-amount-${n.index}-${e.index}" data-entry-field="amount" type="number" min="0.01" max="999999999999.99" step="0.01" inputmode="decimal" required="required"/><form:errors path="rows[${n.index}].entries[${e.index}].amount" cssClass="fcms-error"/></div>
 <button type="button" class="app-btn btn-neutral" data-remove-entry><spring:message code="common.remove"/></button>
 </div></c:forEach></div>
 <div class="voucher-entry-actions"><button type="button" class="app-btn btn-neutral" data-add-entry="DEBIT"><spring:message code="voucher.addDebit"/></button><button type="button" class="app-btn btn-neutral" data-add-entry="CREDIT"><spring:message code="voucher.addCredit"/></button></div>
 <div data-error-scope="entries-${n.index}"><form:errors path="rows[${n.index}].entries" cssClass="fcms-error"/></div>
+</fieldset>
+
+<div class="voucher-transaction-balance" data-transaction-balance hidden role="status" aria-live="polite" aria-atomic="true" data-balanced="<spring:message code='voucher.balanced'/>" data-unbalanced="<spring:message code='voucher.unbalanced'/>" data-incomplete="<spring:message code='voucher.incomplete'/>">
+<dl class="voucher-transaction-totals">
+<div><dt><spring:message code="voucher.debitTotal"/></dt><dd><output data-transaction-debit>0.00</output></dd></div>
+<div><dt><spring:message code="voucher.creditTotal"/></dt><dd><output data-transaction-credit>0.00</output></dd></div>
+<div><dt><spring:message code="voucher.difference"/></dt><dd><output data-transaction-difference>0.00</output></dd></div>
+</dl>
+<span class="voucher-balance-status" data-transaction-balance-status></span>
 </div>
 
 </section>

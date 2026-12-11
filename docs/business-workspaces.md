@@ -1,25 +1,31 @@
 # Business workspaces
 
-The 17 November 2026 role bundles replace the earlier Admin/User defaults. HR is omitted as requested. Login dispatches through `/dashboard`; the displayed navigation uses effective claims, and controllers/services still enforce individual capabilities.
+The 17 November 2026 role bundles replace the earlier Admin/User defaults. HR is omitted as requested. Users with `dashboard.read` land on `/overview`; the displayed navigation uses effective claims, and controllers/services still enforce individual capabilities.
 
 | Role | Home | Default access |
 | --- | --- | --- |
-| Accounts Clerk | `/accounting/dashboard` | Transactions, accounting configuration, vouchers, financial reports, clients and sales |
-| Staff | `/staff/dashboard` | Own leave requests and staff reports |
-| Administrator | `/admin/users` | Users, personal account and system backups |
-| Director | `/director/dashboard` | Financial reports, clients, sales, staff tasks/report assignment and independent report/leave review |
+| Accounts Clerk | `/overview` | Transactions, accounting configuration, vouchers, financial reports, clients and sales |
+| Staff | `/overview` | Own leave requests and staff reports |
+| Administrator | `/overview` with Overview access, otherwise `/admin/users` | Users, personal account and system backups |
+| Director | `/overview` | Financial reports, clients, sales, staff tasks/report assignment and independent report/leave review |
+
+Overview uses the open posting period containing today's Dar es Salaam date, including both endpoints. My work links to personally actionable tasks and drafts. Awaiting my review links to independently reviewable workforce records, journals, vouchers and SMS adjustments. Workforce dates overlap the period. Accounting uses the effective date. Each queue pages independently. With no open period the page shows a period notice. Accounting users with configuration read access can follow the Financial periods link. Old dashboard bookmarks redirect through their original workspace checks and discard the year parameter.
 
 Workspace markers grant no capabilities by themselves. Per-user claim grants remain explicit overrides; personal actors retain the existing owner-scope ceiling unless deliberately granted a business workspace. No default role permits self-approval. The last-administrator protection and session revocation after account/permission changes remain active.
 
 Create/Edit user initially checks the selected role's database-defined permissions. Every checkbox is editable and has no side badge. The submitted selection is authoritative: permissions beyond the role are stored as per-user grants, while unchecked role defaults are stored in `user_claim_denials`. The shared transactional `UserPermissionService` resolves exclusions for both login authorities and live request/service checks, retaining the established workspace/owner ceilings. Exclusions also prevent workspace fallback from restoring an unchecked workspace permission. Role switching keeps manual additions/exclusions in the live form; validation and edit rendering preserve the exact saved/submitted selection, including an empty selection.
 
-The hidden `permissionsSubmitted` marker identifies the complete selection sent by current forms. Older open forms and grant-only service callers retain their earlier contract and cannot silently clear existing exclusions. Permission changes remain transactional, revoke affected sessions after commit and record per-claim before/after selection and exclusion states. The last-administrator guard requires an active account with the administrative workspace plus user-read and user-management capabilities, accounting for exclusions under the existing serialized write lock.
+The hidden `permissionsSubmitted` marker identifies the complete selection sent by current forms. Older open forms and grant-only service callers retain their earlier contract and cannot silently clear existing exclusions. Permission changes remain transactional and record per-claim before/after selection and exclusion states. Changes to permissions, role, status, email or password revoke the affected sessions after commit. Name edits and unchanged settings keep the session active. An administrator who changes their own security settings receives a saved notice on the sign-in page. Other expired sessions go to sign-in with an expiry message. The last-administrator guard requires an active account with the administrative workspace plus user-read and user-management capabilities, accounting for exclusions under the existing serialized write lock.
+
+Daily staff activities are entered under Staff Reports. Each entry records one day and can name a client from any register. A group entry links the submitting staff member (or the assigned owner) and the selected coworkers to a single record. Each participant sees it in their own workspace. Users with staff-report read-all permission can review all activities or choose a staff member to see that person's activities, including group work. The PDF follows the selected filters.
 
 ## Navigation and recording
 
 Reports has one Financial statements destination. Its six existing tabs select financial position, income statement, cash flow, equity, notes and trial balance. Equity configuration/movements sit under Configuration. Switching report tabs keeps the title, tabs, period controls and tools mounted; only the report region below them shows its spinner. Preview paper, print and PDF layouts retain their approved renderers.
 
-Expenses, Other income, Payment evidence, Cloud backup payments, Client revenue and the duplicate consolidated report workspace are retired. Their browser controllers/views and revenue-export/compatibility handlers are removed. Old URLs—including nested detail/edit/action and export URLs—return HTTP 410 with no data and no mutation; CSRF remains enabled. V33 removes their eight obsolete claims and all corresponding role grants, user grants and exclusions. Create/Edit user therefore exposes only the 44 surviving claims and rejects forged obsolete permissions. Shared finance capabilities remain because Petty cash, Bulk SMS and Cloud backup still use them. Financial statements retain their six canonical tabs and approved renderers.
+Expenses, Other income, Payment evidence, Cloud backup payments, Client revenue and the duplicate consolidated report workspace are retired. Their browser controllers, views and revenue exports were removed. Old URLs return HTTP 410 with no data or mutation. CSRF remains enabled. V33 removed the permissions for those workspaces.
+
+V55 removes `finance.write` from the permission catalog, role defaults, individual grants and exclusions. Create/Edit User uses the migrated catalog and rejects the retired claim on submission. `finance.read` and `finance.reverse` support historical ledger access and reversals. New entries go through vouchers under `accounting.write` and independent review under `accounting.review`. Bookmarked direct-entry URLs for Petty Cash, Cloud Backup and Bulk SMS return HTTP 410. Historical ledger entries and audit events are retained.
 
 The user register's name link and selected-row Edit command open `/admin/users/{id}/edit` directly. The old user-details JSP is removed; old ID bookmarks redirect to Edit after the management check. Read-only user viewers see names without edit links and cannot enter the form.
 
@@ -32,8 +38,8 @@ Receipt and payment entry uses approved transaction templates, selected with the
 The authorized live PHP system was inspected read-only: dashboard, client register/add form, petty cash and SMS purchase/sale forms. Its sanitized source was also inspected after verifying the archive checksum. Production records and credentials were not imported.
 
 - SMS stock purchase: money out, units in. Client sale: money in, units out. Direction and category are supplied by the operation on the server. Unit-only adjustments and cash-only purchases remain supported; stock cannot become negative. Current units cover all dates. Amount in/out and profit cover the complete selected year/category/date/search result, independently of pagination. Recorded unit snapshots and financial reversal history remain unchanged.
-- Petty cash: Deposit and Withdraw actions determine cash direction. Current balance covers all dates. Displayed row balances use transaction date and ID order, before applying search/date filters. Backdated entries do not rewrite stored historical posting snapshots.
-- Clients: payment state remains explicitly stored, independently of fees paid; archived visibility remains separate from payment state. Dashboard client/fee totals use visible rows in the chosen fiscal year and category. SACCOS annual difference subtracts received amounts and withholding tax. Links open the canonical filtered register.
+- Petty cash now uses the [GL-backed cashbook](petty-cash-gl-cashbook.md): opening, closing and current balances, posted Expenses/All movements, and Record expense through the shared payment form. The original operational deposit/withdrawal snapshots remain historical source evidence; they do not supply the current page balance.
+- Clients: payment state remains explicitly stored, independently of fees paid; Active/Inactive is independent of payment state. V44 returns formerly archived clients as Inactive and removes archive visibility. Dashboard client/fee totals use retained rows in the chosen fiscal year and category. SACCOS annual difference subtracts received amounts and withholding tax. Links open the canonical filtered register.
 - Dashboard accounting income and expenses come from posted general-ledger lines. Unapproved/unopened books display unavailable totals. Retired legacy income/expense requests do not silently become posted accounting revenue or expense.
 
 ## User-form session recovery
@@ -88,3 +94,5 @@ V32 was applied to the retained local preview after a verified schema backup. Ro
 - Under five seconds of test-only network latency, the report region alone had `aria-busy=true`; the main region stayed available. The title and six tabs remained visible. The spinner's measured top was 24 px below the report-region top. Cash flow completed and cleared its busy state. Network and viewport overrides were reset; the final tab had no console errors.
 
 The final preview is at `http://127.0.0.1:8093`, using the existing verification database and V31. All 776 extracted WAR payloads were verified against the packaged artifact. The live PHP site was used only as a read-only reference. Backup tooling, worker settings and storage paths were retained. No production capacity or load claim is made.
+
+The accountant/director overview links the historical annual summary to the year-filtered SACCOS register and shows configured fee activities through the Software Services report. The [historical fee report workspace](dashboard-fee-parity.md) and its PDF and CSV routes were retired.

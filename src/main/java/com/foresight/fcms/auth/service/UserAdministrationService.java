@@ -127,12 +127,14 @@ public class UserAdministrationService {
                 "statuses",
                 db.queryForList(
                         "select id,status_name as name from account_status order by id limit 100"),
-                "availableClaims",
-                db.queryForList("select name from claims order by name limit 100", String.class));
+                "permissionMatrix",
+                UserPermissionMatrix.from(db.queryForList("select name from claims order by name limit 100", String.class)));
     }
 
+    public record SavedUser(long id, boolean signInRequired) {}
+
     @Transactional
-    public long save(Long id, @jakarta.validation.Valid UserForm f) {
+    public SavedUser save(Long id, @jakarta.validation.Valid UserForm f) {
         var a = access.require("iam.user.manage");
         // Serializes administrator changes so concurrent edits cannot disable every administrator.
         db.queryForList("select role_id from roles order by role_id for update");
@@ -153,6 +155,9 @@ public class UserAdministrationService {
         var before = id == null
                 ? new UserPermissionService.Permissions(Set.of(), Set.of())
                 : permissions.find(id);
+        String email = f.getEmail().trim().toLowerCase(Locale.ROOT);
+        UserView previous = null;
+        boolean passwordChanged = f.getPassword() != null && !f.getPassword().isBlank();
         var grants = new HashSet<>(wanted);
         var denied = new HashSet<String>();
         if (f.isPermissionsSubmitted()) {
@@ -173,16 +178,14 @@ public class UserAdministrationService {
                             Long.class,
                             f.getFirstName().trim(),
                             f.getLastName().trim(),
-                            f.getEmail().trim().toLowerCase(Locale.ROOT),
+                            email,
                             encoder.encode(f.getPassword()),
                             f.getRoleId(),
                             f.getStatusId());
         } else {
             if (id == a.id() && f.getStatusId() != 1L)
                 throw new FieldValidationException("error.selfDisable", "statusId");
-            String previousEmail =
-                    db.queryForObject("select email from users where id=?", String.class, id);
-            sessions.revoke(previousEmail);
+            previous = db.queryForObject(SELECT + " where u.id=?", this::row, id);
             int changed =
                     db.update(
                             "update users set"
@@ -190,13 +193,13 @@ public class UserAdministrationService {
                                 + " where id=? and version=?",
                             f.getFirstName().trim(),
                             f.getLastName().trim(),
-                            f.getEmail().trim().toLowerCase(Locale.ROOT),
+                            email,
                             f.getRoleId(),
                             f.getStatusId(),
                             id,
                             f.getVersion());
             if (changed != 1) throw new OptimisticLockingFailureException("stale");
-            if (f.getPassword() != null && !f.getPassword().isBlank()) {
+            if (passwordChanged) {
                 if (f.getPassword().length() < 12)
                     throw new IllegalArgumentException("error.password");
                 db.update(
@@ -247,6 +250,10 @@ public class UserAdministrationService {
                 "users",
                 id,
                 "Account and effective claim bundles updated");
-        return id;
+        boolean revoke = previous != null && (passwordChanged || !email.equals(previous.email())
+                || previous.roleId() != f.getRoleId() || previous.statusId() != f.getStatusId()
+                || !before.equals(after));
+        if (revoke) sessions.revoke(previous.email());
+        return new SavedUser(id, revoke && id == a.id());
     }
 }

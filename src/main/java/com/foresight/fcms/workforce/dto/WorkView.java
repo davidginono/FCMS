@@ -26,7 +26,9 @@ public record WorkView(
         String creator,
         Long preparedBy,
         String preparer,
-        String activityStaffName) {
+        String activityStaffName,
+        String reportClientKey,
+        String groupMembers) {
     /** Export presentation never changes the canonical owner/creator identity. */
     public String activityStaff() {
         return activityStaffName == null ? owner : activityStaffName;
@@ -56,6 +58,8 @@ public record WorkView(
                 creator,
                 preparedBy,
                 preparer,
-                name);
+                name,
+                reportClientKey,
+                groupMembers);
     }
 }

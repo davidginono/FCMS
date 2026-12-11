@@ -25,6 +25,7 @@ import java.util.*;
 
 @Service
 public class SalesService {
+    private final com.foresight.fcms.catalog.CatalogService catalog;
     private final JdbcTemplate db;
     private final NamedParameterJdbcTemplate named;
     private final AccessService access;
@@ -33,12 +34,17 @@ public class SalesService {
     private final JsonMapper json = new JsonMapper();
 
     public SalesService(
-            JdbcTemplate db, AccessService access, AuditService audit, Validator validator) {
+            JdbcTemplate db, AccessService access, AuditService audit, Validator validator,com.foresight.fcms.catalog.CatalogService catalog) {
+        this.catalog=catalog;
         this.db = db;
         this.named = new NamedParameterJdbcTemplate(db);
         this.access = access;
         this.audit = audit;
         this.validator = validator;
+    }
+
+    public java.util.Map<String,String> typeLabels(SalesKind kind) {
+        return catalog.salesTypes(kind==SalesKind.INVOICE,org.springframework.context.i18n.LocaleContextHolder.getLocale());
     }
 
     @Transactional(readOnly = true)
@@ -51,7 +57,7 @@ public class SalesService {
     public RegisterPage<SalesSummary> list(SalesKind kind, RegisterQuery q) {
         access.require(kind.getClaim() + ".read");
         q.validate();
-        if (!q.getStatus().isEmpty() && !kind.getTypes().contains(q.getStatus()))
+        if (!q.getStatus().isEmpty() && !typeLabels(kind).containsKey(q.getStatus()))
             throw new IllegalArgumentException("error.invalid");
         return RegisterPage.of(
                 db.query(
@@ -238,7 +244,7 @@ public class SalesService {
         var actor = access.require(kind.getClaim() + ".write");
         actor.require(kind.getClaim() + ".read");
         if (!validator.validate(f).isEmpty()) throw new IllegalArgumentException("error.invalid");
-        if (!kind.getTypes().contains(f.getClientType()))
+        if (!typeLabels(kind).containsKey(f.getClientType()))
             throw new FieldValidationException("error.invalid", "clientType");
         if (!Set.of("TZS", "USD", "KES", "EUR", "GBP").contains(f.getCurrency()))
             throw new FieldValidationException("error.invalid", "currency");

@@ -52,6 +52,7 @@ public class WorkController {
     public String create(@PathVariable String workspace, Model m) {
         var k = WorkKind.from(workspace);
         var form = new WorkForm();
+        if (k == WorkKind.REPORT) form.setActivityDate(form.getStartAt().toLocalDate());
         m.addAllAttributes(work.options(k, form));
         m.addAttribute("form", form);
         m.addAttribute("formAction", k.getRoute());
@@ -82,8 +83,8 @@ public class WorkController {
             @PathVariable String workspace,
             @Valid @ModelAttribute("form") WorkForm f,
             BindingResult b,
-            Model m, RedirectAttributes redirect) {
-        return save(workspace, null, f, b, m, redirect);
+            Model m, RedirectAttributes redirect, jakarta.servlet.http.HttpServletRequest request) {
+        return save(workspace, null, f, b, m, redirect, request);
     }
 
     @PostMapping("/{id}")
@@ -92,8 +93,11 @@ public class WorkController {
             @PathVariable Long id,
             @Valid @ModelAttribute("form") WorkForm f,
             BindingResult b,
-            Model m, RedirectAttributes redirect) {
+            Model m, RedirectAttributes redirect, jakarta.servlet.http.HttpServletRequest request) {
         var k = WorkKind.from(workspace);
+        boolean dailyEntry = k == WorkKind.REPORT && request.getParameterMap().containsKey("activityDate");
+        if (dailyEntry && f.getActivityDate() == null && !b.hasFieldErrors("activityDate"))
+            b.rejectValue("activityDate", "form.required");
         if (!b.hasErrors())
             try {
                 long saved = work.save(k, id, f);
@@ -108,6 +112,7 @@ public class WorkController {
                 b.reject("error.stale");
             }
         m.addAllAttributes(work.options(k, f));
+        m.addAttribute("dailyEntry", dailyEntry);
         m.addAttribute("formAction", k.getRoute() + (id == null ? "" : "/" + id));
         return "work/form";
     }

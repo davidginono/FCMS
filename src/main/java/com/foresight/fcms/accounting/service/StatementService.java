@@ -135,28 +135,28 @@ public class StatementService {
                                 .subtract(classes.get("EQUITY").debit())
                                 .subtract(transferred.getOrDefault("EQUITY", BigDecimal.ZERO));
         var cash =
-                db.queryForMap(
-                        "select coalesce(sum(l.debit-l.credit) filter(where j.effective_date<? or"
-                                + " (j.kind='OPENING' and j.effective_date<=?)),0)"
-                                + " opening,coalesce(sum(l.debit-l.credit),0)"
-                                + " closing,coalesce(sum(l.debit-l.credit) filter(where"
-                                + " j.effective_date>=? and j.kind<>'OPENING' and"
-                                + " j.cash_flow='OPERATING'),0)"
-                                + " operating,coalesce(sum(l.debit-l.credit) filter(where"
-                                + " j.effective_date>=? and j.kind<>'OPENING' and"
-                                + " j.cash_flow='INVESTING'),0)"
-                                + " investing,coalesce(sum(l.debit-l.credit) filter(where"
-                                + " j.effective_date>=? and j.kind<>'OPENING' and"
-                                + " j.cash_flow='FINANCING'),0) financing from gl_journals j join"
-                                + " gl_lines l on l.journal_id=j.id join gl_accounts a on"
-                                + " a.id=l.account_id where j.state='POSTED' and a.cash_account and"
-                                + " j.effective_date<=?",
-                        from,
-                        from,
-                        from,
-                        from,
-                        from,
-                        to);
+                db.queryForMap("""
+                        with bounds as (select ?::date from_date,?::date to_date),
+                        cash_lines as (
+                         select j.id,j.effective_date,j.kind,j.cash_flow,j.reverses_id,sum(l.debit-l.credit) amount
+                         from gl_journals j join gl_lines l on l.journal_id=j.id join gl_accounts a on a.id=l.account_id
+                         cross join bounds b where j.state='POSTED' and a.cash_account and j.effective_date<=b.to_date group by j.id
+                        ), flows as (
+                         select effective_date,cash_flow,amount from cash_lines c
+                         where kind<>'OPENING' and not exists(select 1 from gl_voucher_cash_allocations x where x.journal_id=coalesce(c.reverses_id,c.id))
+                         union all
+                         select effective_date,cash_flow,amount from fcms_posted_voucher_cash_allocations
+                        ), flow_totals as (
+                         select coalesce(sum(amount) filter(where cash_flow='OPERATING'),0) operating,
+                                coalesce(sum(amount) filter(where cash_flow='INVESTING'),0) investing,
+                                coalesce(sum(amount) filter(where cash_flow='FINANCING'),0) financing
+                         from flows cross join bounds where effective_date between from_date and to_date
+                        ), cash_totals as (
+                         select coalesce(sum(amount) filter(where effective_date<from_date or (kind='OPENING' and effective_date<=from_date)),0) opening,
+                                coalesce(sum(amount),0) closing from cash_lines cross join bounds
+                        )
+                        select * from cash_totals cross join flow_totals
+                        """,from,to);
         long unposted =
                 db.queryForObject(
                         "select count(*) from gl_journals where state in ('DRAFT','SUBMITTED') and"
@@ -559,6 +559,17 @@ public class StatementService {
              from cash_status c join gl_lines l on l.journal_id=c.id join gl_accounts a on a.id=l.account_id
              left join gl_report_account_settings m on m.account_id=a.id
              where c.others>0 and (c.ambiguous and a.cash_account or not c.ambiguous and not a.cash_account)
+              and not exists(select 1 from gl_voucher_cash_allocations x where x.journal_id=coalesce(c.reverses_id,c.id))
+             union all
+             select min(l.id),a.id,a.code,a.name,c.id,c.effective_date,
+                    greatest(-sum(x.amount),0),greatest(sum(x.amount),0),x.cash_flow,
+                    m.group_id,coalesce(m.group_name,a.name),sum(x.amount),false
+             from cash_status c join fcms_posted_voucher_cash_allocations x on x.journal_id=c.id
+             join gl_accounts a on a.id=x.account_id
+             join gl_lines l on l.journal_id=c.id and l.account_id=a.id
+               and l.id=(select min(l2.id) from gl_lines l2 where l2.journal_id=c.id and l2.account_id=a.id)
+             left join gl_report_account_settings m on m.account_id=a.id
+             group by a.id,c.id,c.effective_date,x.cash_flow,m.group_id,m.group_name
             )
             """;
 
@@ -605,19 +616,19 @@ public class StatementService {
 
     private ArrayList<com.foresight.fcms.accounting.dto.EquityReporting.Movement> equityMovements(
             LocalDate from, LocalDate to, boolean previous) {
-        // Aggregation bounds the result by posting accounts and the seven movement categories.
+        // Bound account/category/custom-definition aggregates; never truncate a broad report.
         var rows =
                 db.query(
                         "select l.account_id,coalesce(r.payload->>'category','UNCLASSIFIED')"
-                            + " category,sum(l.debit) debit,sum(l.credit) credit from gl_journals j"
+                            + " category,sum(l.debit) debit,sum(l.credit) credit,coalesce(r.payload->>'rowKey','') row_key,coalesce(r.payload->>'name','') row_name,coalesce(r.payload->>'nameSw','') row_name_sw from gl_journals j"
                             + " join gl_lines l on l.journal_id=j.id join gl_accounts a on"
                             + " a.id=l.account_id left join gl_equity_reporting r on"
                             + " r.kind='JOURNAL' and r.target_id=coalesce(j.reverses_id,j.id) and"
                             + " r.state='APPROVED' where j.state='POSTED' and j.kind<>'OPENING' and"
                             + " j.effective_date between ? and ? and (a.classification='EQUITY' or"
                             + " r.payload->>'category'='EARNINGS_TRANSFER' and a.classification in"
-                            + " ('INCOME','EXPENSE')) group by l.account_id,category order by"
-                            + " l.account_id,category limit 7001",
+                            + " ('INCOME','EXPENSE')) group by l.account_id,category,row_key,row_name,row_name_sw order by"
+                            + " l.account_id,category,row_key limit 37001",
                         (r, n) ->
                                 new com.foresight.fcms.accounting.dto.EquityReporting.Movement(
                                         r.getLong(1),
@@ -625,10 +636,10 @@ public class StatementService {
                                                 .valueOf(r.getString(2)),
                                         previous,
                                         r.getBigDecimal(3),
-                                        r.getBigDecimal(4)),
+                                        r.getBigDecimal(4),r.getString(5),r.getString(6),r.getString(7)),
                         from,
                         to);
-        if (rows.size() > 7000) throw new IllegalArgumentException("error.narrowReport");
+        if (rows.size() > 37000) throw new IllegalArgumentException("error.narrowReport");
         return new ArrayList<>(rows);
     }
 
@@ -647,9 +658,12 @@ public class StatementService {
                                 + """
                                 select a.id,a.code,a.name,a.classification,coalesce(b.opening,0),coalesce(b.debit,0),coalesce(b.credit,0),
                                  greatest(coalesce(b.closing,0),0),greatest(-coalesce(b.closing,0),0),
-                                 m.group_id,m.group_code,m.group_name,m.section,m.note_no,m.note_text,m.section_version_id,m.note_version_id,m.leaf_version_id,m.family_version_id,m.subgroup_version_id,m.root_version_id
+                                 m.group_id,m.group_code,m.group_name,
+                                 case when tax.account_id is not null then 'INCOME_TAX' else m.section end section,
+                                 m.note_no,m.note_text,m.section_version_id,m.note_version_id,m.leaf_version_id,m.family_version_id,m.subgroup_version_id,m.root_version_id
                                 from gl_accounts a left join balances b on b.account_id=a.id
                                 left join gl_report_account_settings m on m.account_id=a.id
+                                left join gl_report_income_tax_accounts tax on tax.account_id=a.id
                                 where a.depth=4 and
                                 """
                                 + classification
@@ -748,6 +762,9 @@ public class StatementService {
         }
     }
 
+    public record IncomeStatementTotals(
+            BigDecimal expensesBeforeTax, BigDecimal profitBeforeTax, BigDecimal incomeTax) {}
+
     public record Comparison(
             Statements current,
             Statements previous,
@@ -782,6 +799,23 @@ public class StatementService {
 
         public boolean previousAvailable() {
             return previous != null;
+        }
+
+        public IncomeStatementTotals incomeStatementTotals(boolean previousPeriod) {
+            var period = previousPeriod ? previous : current;
+            if (period == null) return new IncomeStatementTotals(null, null, null);
+
+            BigDecimal tax = null;
+            for (var account : accounts) {
+                if (account.mapping() == null || !"INCOME_TAX".equals(account.mapping().section()))
+                    continue;
+                var activity = previousPeriod ? account.previous() : account.current();
+                BigDecimal movement = activity.debit().subtract(activity.credit());
+                tax = tax == null ? movement : tax.add(movement);
+            }
+            return tax == null
+                    ? new IncomeStatementTotals(period.expenses(), null, null)
+                    : new IncomeStatementTotals(period.expenses().subtract(tax), period.profit().add(tax), tax);
         }
 
         public long unclassifiedCount() {

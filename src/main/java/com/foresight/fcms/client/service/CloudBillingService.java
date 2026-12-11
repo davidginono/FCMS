@@ -43,7 +43,7 @@ public class CloudBillingService {
                 "select s.id,s.saccos_name,s.cloud_backup_fee,s.cloud_backup_cost,case when"
                         + " s.cloud_backup_fee>0 then 'PAID' else 'UNPAID' end as status from"
                         + " saccos s join financial_year y on y.id=s.financial_year_id where"
-                        + " s.visible and y.fyear=? and lower(s.saccos_name) like ? escape '!'"
+                        + " y.fyear=? and lower(s.saccos_name) like ? escape '!'"
                         + " and (?='' or (?='PAID' and s.cloud_backup_fee>0) or (?='UNPAID' and"
                         + " s.cloud_backup_fee=0)) order by "
                         + q.order(

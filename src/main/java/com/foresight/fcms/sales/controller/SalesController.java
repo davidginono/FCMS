@@ -64,7 +64,7 @@ public class SalesController {
         m.addAttribute("kind", k);
         m.addAttribute("baseUrl", k.getRoute());
         m.addAttribute("resourceKey", workspace);
-        m.addAttribute("clientTypes", k.getTypes());
+        var labels=sales.typeLabels(k);m.addAttribute("clientTypes",labels.keySet());m.addAttribute("clientTypeLabels",labels);
         m.addAttribute("currencies", List.of("TZS", "USD", "KES", "EUR", "GBP"));
         m.addAttribute("paymentMethods", List.of("CASH", "CHEQUE", "BANK_TRANSFER"));
     }

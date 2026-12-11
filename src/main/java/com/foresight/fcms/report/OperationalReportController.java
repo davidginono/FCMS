@@ -18,16 +18,28 @@ import java.util.Locale;
 public class OperationalReportController {
     private final OperationalReportPdfService pdf;
     private final LedgerReportPdfService ledgerPdf;
+    private final com.foresight.fcms.accounting.service.PettyCashService pettyCash;
 
     public OperationalReportController(
-            OperationalReportPdfService pdf, LedgerReportPdfService ledgerPdf) {
+            OperationalReportPdfService pdf, LedgerReportPdfService ledgerPdf,
+            com.foresight.fcms.accounting.service.PettyCashService pettyCash) {
         this.pdf = pdf;
         this.ledgerPdf = ledgerPdf;
+        this.pettyCash = pettyCash;
     }
 
-    @GetMapping("/finance/{ledger:petty-cash|cloud-backup|bulk-sms}/print.pdf")
+    @GetMapping("/finance/{ledger:petty-cash|bulk-sms}/print.pdf")
     public ResponseEntity<byte[]> ledger(
-            @PathVariable String ledger, @ModelAttribute LedgerQuery query, Locale locale) {
+            @PathVariable String ledger, @ModelAttribute LedgerQuery query, Locale locale,
+            jakarta.servlet.http.HttpServletRequest request) {
+        if (ledger.equals("petty-cash")) {
+            var account = pettyCash.account().orElseThrow(() -> new IllegalArgumentException("petty.accountUnavailable"));
+            var uri = org.springframework.web.util.UriComponentsBuilder.fromPath(request.getContextPath()
+                    + "/accounting/accounts/" + account.id() + "/ledger/print.pdf");
+            if (query.getFrom()!=null) uri.queryParam("from",query.getFrom());
+            if (query.getTo()!=null) uri.queryParam("to",query.getTo());
+            return ResponseEntity.status(HttpStatus.FOUND).cacheControl(CacheControl.noStore()).location(uri.build().toUri()).build();
+        }
         return output(ledger, ledgerPdf.render(LedgerKind.from(ledger), query, locale));
     }
 
@@ -37,7 +49,7 @@ public class OperationalReportController {
         return output(workspace, pdf.work(WorkKind.from(workspace), query, locale));
     }
 
-    @GetMapping("/finance/{ledger:petty-cash|cloud-backup|bulk-sms}/{id}/print.pdf")
+    @GetMapping("/finance/{ledger:petty-cash|bulk-sms}/{id}/print.pdf")
     public ResponseEntity<byte[]> receipt(
             @PathVariable String ledger, @PathVariable long id, Locale locale) {
         return output(ledger + "-" + id, pdf.receipt(LedgerKind.from(ledger), id, locale));

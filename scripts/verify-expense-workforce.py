@@ -34,7 +34,7 @@ with sync_playwright() as p:
         page.locator('[name=email]').fill(os.environ[prefix + '_EMAIL'])
         page.locator('[name=password]').fill(os.environ[prefix + '_PASSWORD'])
         page.locator('button[type=submit]').click()
-        page.wait_for_url('**/dashboard')
+        page.wait_for_url(lambda url: url.split('?')[0].endswith(('/overview', '/admin/users')))
         return page
 
     admin, staff, team = [session(prefix) for prefix in ['FCMS_UI', 'FCMS_UI_STAFF', 'FCMS_UI_TEAM']]

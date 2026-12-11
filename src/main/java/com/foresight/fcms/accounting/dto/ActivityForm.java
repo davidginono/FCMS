@@ -1,6 +1,17 @@
 package com.foresight.fcms.accounting.dto;
 
 public class ActivityForm {
+    @jakarta.validation.constraints.NotNull
+    @jakarta.validation.constraints.Pattern(regexp = "NONE|CLIENT|FEE|COST|CREDIT|SMS")
+    private String clientMode = "NONE";
+    @jakarta.validation.constraints.Positive
+    private Long receivableAccountId;
+
+    public String getClientMode() { return clientMode; }
+    public void setClientMode(String value) { clientMode = value; }
+    public Long getReceivableAccountId() { return receivableAccountId; }
+    public void setReceivableAccountId(Long value) { receivableAccountId = value; }
+
     private String code = "";
 
     public String getCode() {

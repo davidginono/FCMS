@@ -32,7 +32,7 @@ if($kind==='CLIENT_PAYMENT') {
  $a=strpos($original,'$singleColumnReports = array(');$b=strpos($original,'if (empty($selected_year))',$a);eval(substr($original,$a,$b-$a));
  $report_type=$kind==='CLIENT_SINGLE'?'training_fee':'full';
  $keys=$kind==='CLIENT_SINGLE'?[null,'saccos_name','Training_fee']:[null,'saccos_name','Annual_fee','Amount','tax','com','Programmer_cost','Sys_install_fee','Training_fee','Android_fee','android_cost','Sys_reinstall_fee','bulk_sms','hosting_fee','cloud_backup','backup_cost','Revenue_Total','Gross_Profit'];
- foreach($input['rows'] as $values){$row=[];foreach($keys as $i=>$key)if($key!==null)$row[$key]=$values[$i];$rows[]=$row;}
+ foreach($input['rows'] as $values){$row=[];foreach($keys as $i=>$key)if($key!==null)$row[$key]=$key==='saccos_name'?$values[$i]:str_replace(',','',$values[$i]);if($kind==='CLIENT_SINGLE')$row[$singleColumnReports[$report_type]['key']]=str_replace(',','',$values[2]);$rows[]=$row;}
  $selected_year='2026';$selected_status='all';$date_range_label=$input['period'];
  $a=strpos($original,'$pdf = new TableReportPDF');$branch=strpos($original,'if (isset($singleColumnReports',$a);
  $code=substr($original,$a,$branch-$a);

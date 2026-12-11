@@ -36,6 +36,7 @@ public class ClientCategoryService {
     private final com.foresight.fcms.auth.service.AccessService access;
 
     private final jakarta.validation.Validator validator;
+    private final com.foresight.fcms.client.service.ClientAmountAuditService amountAudit;
     private final JdbcTemplate jdbcTemplate;
     private final ClientStatusRepository clientStatusRepository;
     private final FinancialYearRepository financialYearRepository;
@@ -49,8 +50,9 @@ public class ClientCategoryService {
             ClientStatusRepository clientStatusRepository,
             FinancialYearRepository financialYearRepository,
             SaccosStorageService storageService,
-            org.springframework.transaction.PlatformTransactionManager transactions, jakarta.validation.Validator validator) {
+            org.springframework.transaction.PlatformTransactionManager transactions, jakarta.validation.Validator validator, com.foresight.fcms.client.service.ClientAmountAuditService amountAudit) {
         this.validator = validator;
+        this.amountAudit=amountAudit;
         this.audit = audit;
         this.access = access;
         this.jdbcTemplate = jdbcTemplate;
@@ -169,7 +171,7 @@ public class ClientCategoryService {
                 jdbcTemplate.queryForObject(
                         "select version from "
                                 + category.getTableName()
-                                + " where id=? and visible",
+                                + " where id=?",
                         Long.class,
                         id));
         return form;
@@ -203,28 +205,36 @@ public class ClientCategoryService {
                 storageService.discardOnRollback(stored);
                 registered.set(true);
                 var actor = access.require("client.write");
-                List<ColumnValue> columns = columnValues(category, form, stored, true, true);
-                String sql =
-                        "insert into "
-                                + category.getTableName()
-                                + " ("
-                                + names(columns)
-                                + ", created_at, updated_at) values ("
-                                + placeholders(columns.size())
-                                + ", current_timestamp, current_timestamp) returning id";
-                Long id = jdbcTemplate.queryForObject(sql, Long.class, values(columns).toArray());
-                audit.record(
-                        actor.id(),
-                        "client.create",
-                        category.getTableName(),
-                        id,
-                        "Client created; contract=" + stored);
-                return id;
+                return createRecord(category,form,stored,actor.id(),false);
             });
         } catch (RuntimeException e) {
             if (!registered.get()) storageService.discardUncommitted(stored);
             throw e;
         }
+    }
+
+    @Transactional(propagation=org.springframework.transaction.annotation.Propagation.MANDATORY)
+    public List<Long> createImportedClients(ClientCategory category,List<ClientCategoryForm> forms) {
+        var actor=access.require("client.import");actor.require("client.read");actor.require("client.write");
+        if(forms==null||forms.isEmpty()||forms.size()>100)throw new IllegalArgumentException("error.invalid");
+        var ids=new ArrayList<Long>();
+        var statusIds=forms.stream().map(ClientCategoryForm::getPaymentStatusId).collect(java.util.stream.Collectors.toSet());
+        var yearIds=forms.stream().map(ClientCategoryForm::getFinancialYearId).filter(java.util.Objects::nonNull).collect(java.util.stream.Collectors.toSet());
+        if(statusIds.contains(null)||clientStatusRepository.findAllById(statusIds).size()!=statusIds.size()
+                ||category.isFinancialYearSupported()&&financialYearRepository.findAllById(yearIds).size()!=yearIds.size())throw new IllegalArgumentException("error.invalid");
+        for(var form:forms){
+            var violations=validator.validate(form);
+            if(!violations.isEmpty()||form.getExpireDate()!=null&&form.getExpireDate().isBefore(form.getEntryDate()))throw new IllegalArgumentException("error.invalid");
+            ids.add(createRecord(category,form,null,actor.id(),true));
+        }
+        return List.copyOf(ids);
+    }
+
+    private Long createRecord(ClientCategory category,ClientCategoryForm form,String contract,long actor,boolean reviewedReferences) {
+        var columns=columnValues(category,form,contract,true,true,reviewedReferences);
+        Long id=jdbcTemplate.queryForObject("insert into "+category.getTableName()+" ("+names(columns)+",created_at,updated_at) values ("+placeholders(columns.size())+",current_timestamp,current_timestamp) returning id",Long.class,values(columns).toArray());
+        audit.record(actor,"client.create",category.getTableName(),id,"Client created; contract="+contract);
+        return id;
     }
 
     public void updateClient(
@@ -244,11 +254,10 @@ public class ClientCategoryService {
                 registered.set(true);
                 var actor = access.require("client.write");
                 var previous =
-                        jdbcTemplate.query(
-                                "select contract_file" + (category.isOperationalStatusSupported() ? ",operational_status" : ",cast(null as varchar) as operational_status") + " from "
+                        jdbcTemplate.queryForList(
+                                "select * from "
                                         + category.getTableName()
-                                        + " where id=? and version=? and visible",
-                                (r, n) -> new PriorState(r.getString(1), r.getString(2)),
+                                        + " where id=? and version=?",
                                 id,
                                 form.getVersion());
                 if (previous.isEmpty())
@@ -261,14 +270,16 @@ public class ClientCategoryService {
                                 + " set "
                                 + String.join(", ", assignments)
                                 + ", version=version+1, updated_at=current_timestamp where"
-                                + " visible and id=? and version=?";
+                                + " id=? and version=?";
                 List<Object> args = values(columns);
                 args.add(id);
                 args.add(form.getVersion());
                 if (jdbcTemplate.update(sql, args.toArray()) != 1)
                     throw new org.springframework.dao.OptimisticLockingFailureException("stale");
-                if (category.isOperationalStatusSupported() && !java.util.Objects.equals(previous.getFirst().status(),form.getOperationalStatus()))
-                    audit.record(actor.id(),"client.status.update",category.getTableName(),id,"before="+previous.getFirst().status()+"; after="+form.getOperationalStatus());
+                var updatedAmounts=new java.util.HashMap<String,Object>();columns.forEach(column->updatedAmounts.put(column.name(),column.value()));
+                amountAudit.record(category.getTableName(),id,form.getVersion(),amountAudit.snapshot(previous.getFirst()),amountAudit.snapshot(updatedAmounts));
+                if (category.isOperationalStatusSupported() && !java.util.Objects.equals(previous.getFirst().get("operational_status"),form.getOperationalStatus()))
+                    audit.record(actor.id(),"client.status.update",category.getTableName(),id,"before="+previous.getFirst().get("operational_status")+"; after="+form.getOperationalStatus());
                 audit.record(
                         actor.id(),
                         "client.update",
@@ -277,7 +288,7 @@ public class ClientCategoryService {
                         stored == null
                                 ? "Client state updated"
                                 : "Contract replaced; before="
-                                        + previous.getFirst().contract()
+                                        + previous.getFirst().get("contract_file")
                                         + "; after="
                                         + stored);
             });
@@ -287,21 +298,6 @@ public class ClientCategoryService {
         }
     }
 
-    @Transactional
-    public void hideClient(ClientCategory category, Long id) {
-        access.require("client.write");
-        int updated =
-                jdbcTemplate.update(
-                        "update "
-                                + category.getTableName()
-                                + " set visible = false, updated_at = current_timestamp where"
-                                + " visible = true and id = ?",
-                        id);
-        if (updated == 0) {
-            throw new IllegalArgumentException(
-                    category.getSingularLabel() + " record was not found");
-        }
-    }
 
     @Transactional(readOnly = true)
     public Resource contract(ClientCategory category, Long id) {
@@ -351,7 +347,7 @@ public class ClientCategoryService {
                 "select count(*) from "
                         + category.getTableName()
                         + " c left join client_status cs on cs.id = c.client_status_id where"
-                        + " c.visible = true"
+                        + " true"
                         + filters(financialYearId, paymentStatusId, search, args);
         Number count = jdbcTemplate.queryForObject(sql, Number.class, args.toArray());
         return count == null ? 0 : count.longValue();
@@ -387,7 +383,7 @@ public class ClientCategoryService {
                         + " from "
                         + category.getTableName()
                         + " c left join client_status cs on cs.id = c.client_status_id where"
-                        + " c.visible = true"
+                        + " true"
                         + filters(financialYearId, paymentStatusId, search, args);
         Map<String, Object> row = jdbcTemplate.queryForMap(sql, args.toArray());
         return new ClientCategoryTotals(
@@ -448,7 +444,7 @@ public class ClientCategoryService {
                 + " c"
                 + " left join financial_year fy on fy.id = c.financial_year_id"
                 + " left join client_status cs on cs.id = c.client_status_id"
-                + " where c.visible = true";
+                + " where true";
     }
 
     private String filters(
@@ -509,9 +505,14 @@ public class ClientCategoryService {
             ClientCategoryForm form,
             String contractFile,
             boolean includeContract, boolean creating) {
+        return columnValues(category,form,contractFile,includeContract,creating,false);
+    }
+
+    private List<ColumnValue> columnValues(ClientCategory category,ClientCategoryForm form,String contractFile,
+            boolean includeContract,boolean creating,boolean reviewedReferences) {
         if (category.isFinancialYearSupported() && (creating || category.isFinancialYearEditable()) && form.getFinancialYearId() == null)
             throw new FieldValidationException("NotNull", "financialYearId");
-        if (category.isFinancialYearSupported() && (creating || category.isFinancialYearEditable()) && !financialYearRepository.existsById(form.getFinancialYearId()))
+        if (!reviewedReferences && category.isFinancialYearSupported() && (creating || category.isFinancialYearEditable()) && !financialYearRepository.existsById(form.getFinancialYearId()))
             throw new FieldValidationException("error.invalid", "financialYearId");
         List<ColumnValue> columns = new ArrayList<>();
         columns.add(new ColumnValue("client_name", form.getClientName()));
@@ -549,8 +550,6 @@ public class ClientCategoryService {
             columns.add(new ColumnValue("operational_status", form.getOperationalStatus()));
         return columns;
     }
-
-    private record PriorState(String contract, String status) {}
 
     private void validate(ClientCategory category, ClientCategoryForm form) {
         var violations=validator.validate(form);

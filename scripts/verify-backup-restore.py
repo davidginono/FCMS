@@ -119,7 +119,7 @@ def main():
                 raise
             time.sleep(1)
     with opener.open(base + "/login", urllib.parse.urlencode(dict(login.hidden, email=email, password=password)).encode(), timeout=90) as response:
-        assert urllib.parse.urlsplit(response.geturl()).path == "/dashboard", "Login failed"
+        assert urllib.parse.urlsplit(response.geturl()).path in ("/overview", "/admin/users"), "Login failed"
         response.read()
     page = Inputs()
     page.feed(read("/backups"))

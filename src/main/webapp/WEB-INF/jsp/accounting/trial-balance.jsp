@@ -1,7 +1,6 @@
 <%@ page contentType="text/html; charset=UTF-8" pageEncoding="UTF-8" %>
 <%@ include file="/WEB-INF/jsp/shared/header.jspf" %>
 <link rel="stylesheet" href="<c:url value='/css/financial-statements.css?v=20261117-report-workspace2'/>">
-<nav class="erp-page-path" aria-label="<spring:message code='common.breadcrumb'/>"><ol class="erp-page-path__list"><li><a href="<c:url value='/accounting/statements'/>"><spring:message code="gl.statements"/></a></li><li><span class="erp-page-path__separator" aria-hidden="true">/</span><span aria-current="page"><spring:message code="gl.preview"/></span></li></ol></nav>
 <%@ include file="/WEB-INF/jsp/accounting/statement-header.jspf" %>
 <%@ include file="/WEB-INF/jsp/accounting/statement-period.jspf" %>
 <div class="fs-workspace" data-focused-workspace>

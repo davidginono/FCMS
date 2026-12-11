@@ -22,7 +22,7 @@
 <div class="fcms-form-actions">
 <c:choose>
 <c:when test="${not empty pageContext.request.userPrincipal}">
-<a class="app-btn btn-neutral" href="<c:url value='/dashboard'/>"><spring:message code="error.dashboard" /></a>
+<a class="app-btn btn-neutral" href="<c:url value='/'/>"><spring:message code="error.home" /></a>
 <c:if test="${logoutRejected}">
 <form method="post" action="<c:url value='/logout'/>">
 <input type="hidden" name="<c:out value='${_csrf.parameterName}'/>" value="<c:out value='${_csrf.token}'/>">

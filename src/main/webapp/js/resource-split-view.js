@@ -51,12 +51,15 @@
             content.replaceChildren(); title.textContent=l.details;
             if(!row){title.textContent=l.selectRecord;return;}
             const cells=originalCells(row);
-            const list=el('dl','resource-split-values');
+            title.textContent=row.querySelector('[data-coa-name]')?.textContent.trim() || l.details;
+            const list=el('dl','detail-facts');
             headers.forEach((header,index)=>{
                 if(index===0 || !cells[index])return;
                 const group=el('div'), term=el('dt','',header.textContent.trim()), value=el('dd');
                 // Commands and controls never move or duplicate into the preview.
-                const copy=cells[index].cloneNode(true); copy.querySelectorAll('button,input,select,textarea,script,style').forEach(n=>n.remove());
+                const copy=cells[index].cloneNode(true);
+                copy.querySelectorAll('button,input,select,textarea,form,script,style,[role="button"]').forEach(n=>n.remove());
+                copy.querySelectorAll('[id]').forEach(n=>n.removeAttribute('id'));
                 if(copy.textContent.trim())value.append(...copy.childNodes);else value.textContent='—'; group.append(term,value);list.append(group);
             }); content.append(list);window.ConsoleResourceDetails?.init(content);
         };

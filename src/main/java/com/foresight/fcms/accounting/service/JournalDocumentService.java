@@ -17,10 +17,12 @@ public class JournalDocumentService {
     private final JdbcTemplate db;
     private final JournalService journals;
     private final VoucherService vouchers;
+    private final EquityReportingService equity;
 
-    public JournalDocumentService(JdbcTemplate db, JournalService journals,VoucherService vouchers) {
+    public JournalDocumentService(JdbcTemplate db, JournalService journals,VoucherService vouchers,EquityReportingService equity) {
         this.db = db;
         this.journals = journals;this.vouchers=vouchers;
+        this.equity=equity;
     }
 
     @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
@@ -70,14 +72,29 @@ public class JournalDocumentService {
                         .toList();
         var header=vouchers.header(id).orElse(null);
         var transactions=header==null?List.<VoucherService.Row>of():vouchers.rows(id);
-        if(header!=null)receiptItems=transactions.stream().map(r->new ReceiptItem(r.description(),r.amount())).toList();
+        if(header!=null) {
+            var allocations=new java.util.HashMap<Integer,String>();
+            db.query("""
+                select s.ordinal,case when ? then f.name_sw else f.name_en end
+                from gl_service_voucher_rows s join fcms_catalog_fields f on f.id=s.financial_field_id
+                where s.journal_id=? order by s.ordinal limit 50
+                """,(org.springframework.jdbc.core.RowCallbackHandler)r->allocations.put(r.getInt(1),r.getString(2)),
+                "sw".equals(locale.getLanguage()),id);
+            if(!allocations.isEmpty()) transactions=transactions.stream().map(row->{
+                var allocation=allocations.get(row.ordinal());
+                if(allocation==null) return row;
+                return new VoucherService.Row(row.ordinal(),row.mappingId(),row.transactionName(),row.component(),
+                        row.description()+"\n"+allocation,row.amount(),row.debit(),row.credit(),row.entries(),row.activityId(),row.activityName());
+            }).toList();
+            receiptItems=transactions.stream().map(r->new ReceiptItem(r.description(),r.amount())).toList();
+        }
         return new VoucherDocument(
                 journal,
                 total,
                 AmountInWords.amountInWords(total, locale),
                 at,
                 receiptItems,
-                moneyAccounts,header,transactions);
+                moneyAccounts,header,transactions,equity.captured(id));
     }
 
     public record ReceiptItem(String particulars, BigDecimal amount) {}
@@ -88,7 +105,11 @@ public class JournalDocumentService {
             String words,
             Instant postedAt,
             List<ReceiptItem> receiptItems,
-            List<String> moneyAccounts,VoucherService.Header header,List<VoucherService.Row> transactions) {
+            List<String> moneyAccounts,VoucherService.Header header,List<VoucherService.Row> transactions,
+            com.foresight.fcms.accounting.dto.EquityReporting.Classification equity) {
+        public VoucherDocument(Journal journal,BigDecimal amount,String words,Instant postedAt,List<ReceiptItem> receiptItems,List<String> moneyAccounts,VoucherService.Header header,List<VoucherService.Row> transactions) {
+            this(journal,amount,words,postedAt,receiptItems,moneyAccounts,header,transactions,null);
+        }
         public VoucherDocument(Journal journal,BigDecimal amount,String words,Instant postedAt,List<ReceiptItem> receiptItems,List<String> moneyAccounts) {
             this(journal,amount,words,postedAt,receiptItems,moneyAccounts,null,List.of());
         }

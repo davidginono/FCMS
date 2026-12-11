@@ -32,7 +32,7 @@
         </section>
         <form:errors path="" element="div" cssClass="fcms-alert" role="alert"/>
         <div class="fcms-form-actions">
-            <a class="app-btn btn-neutral" href="<c:url value='/dashboard'/>"><spring:message code="common.cancel"/></a>
+            <a class="app-btn btn-neutral" href="<c:url value="${permissions.contains('dashboard.read') ? '/overview' : '/'}"/>"><spring:message code="common.cancel"/></a>
             <button class="app-btn btn-launch" type="submit"><spring:message code="common.save"/></button>
         </div>
     </form:form>

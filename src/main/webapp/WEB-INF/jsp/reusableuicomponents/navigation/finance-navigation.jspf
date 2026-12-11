@@ -1,19 +1,18 @@
 <%@ page pageEncoding="UTF-8" %>
-<c:if test="${accountingWorkspace and (permissions.contains('finance.read') or permissions.contains('finance.gl-source.read') or permissions.contains('accounting.read'))}">
+<c:if test="${(accountingWorkspace and (permissions.contains('finance.read') or permissions.contains('finance.gl-source.read') or permissions.contains('accounting.read'))) or (not empty permissions and permissions.contains('client.accounts.read'))}">
 <details class="app-sidebar-section-group" data-nav-group="accounting-office" open>
 <summary class="app-sidebar-group-title"><ui:navigationCaret/><span><spring:message code="gl.office"/></span></summary>
-<c:if test="${permissions.contains('finance.read') or permissions.contains('finance.gl-source.read')}">
+<c:if test="${accountingWorkspace and (permissions.contains('finance.read') or permissions.contains('finance.gl-source.read'))}">
 <details class="app-sidebar-section" data-nav-group="financial-transactions" open>
 <summary class="app-sidebar-heading"><ui:navigationCaret/><span><spring:message code="config.transactions"/></span></summary>
 <c:if test="${permissions.contains('finance.read')}">
-<a class="app-sidebar-link" href="<c:url value='/finance/petty-cash'/>"><span class="app-sidebar-label"><spring:message code="nav.petty"/></span></a>
-<a class="app-sidebar-link" href="<c:url value='/finance/cloud-backup'/>"><span class="app-sidebar-label"><spring:message code="nav.cloud"/></span></a>
+<c:if test="${permissions.contains('accounting.read')}"><a class="app-sidebar-link" href="<c:url value='/finance/petty-cash'/>"><span class="app-sidebar-label"><spring:message code="nav.petty"/></span></a></c:if>
 <a class="app-sidebar-link" href="<c:url value='/finance/bulk-sms'/>"><span class="app-sidebar-label"><spring:message code="nav.bulk"/></span></a>
 </c:if>
 <c:if test="${permissions.contains('finance.gl-source.read')}"><a class="app-sidebar-link" href="<c:url value='/accounting/sources'/>"><span class="app-sidebar-label"><spring:message code="gl.sources"/></span></a></c:if>
 </details>
 </c:if>
-<c:if test="${permissions.contains('accounting.read')}">
+<c:if test="${accountingWorkspace and permissions.contains('accounting.read')}">
 
 <details class="app-sidebar-section" data-nav-group="vouchers" open>
 <summary class="app-sidebar-heading"><ui:navigationCaret/><span><spring:message code="gl.vouchers"/></span></summary>
@@ -21,18 +20,29 @@
 <a class="app-sidebar-link" href="<c:url value='/accounting/vouchers/payments'/>"><span class="app-sidebar-label"><spring:message code="gl.payments"/></span></a>
 <a class="app-sidebar-link" href="<c:url value='/accounting/vouchers/journals'/>"><span class="app-sidebar-label"><spring:message code="gl.journals"/></span></a>
 </details>
+</c:if>
+<c:if test="${(accountingWorkspace and permissions.contains('accounting.read')) or permissions.contains('client.accounts.read')}">
 <details class="app-sidebar-section" data-nav-group="accounting-configuration" open>
 <summary class="app-sidebar-heading"><ui:navigationCaret/><span><spring:message code="workspace.configuration"/></span></summary>
+<c:if test="${accountingWorkspace and permissions.contains('accounting.read')}">
 <a class="app-sidebar-link" href="<c:url value='/accounting/accounts'/>"><span class="app-sidebar-label"><spring:message code="gl.accounts"/></span></a>
 <a class="app-sidebar-link" href="<c:url value='/accounting/config/activities'/>"><span class="app-sidebar-label"><spring:message code="config.activities"/></span></a>
 <a class="app-sidebar-link" href="<c:url value='/accounting/config/transactions'/>"><span class="app-sidebar-label"><spring:message code="config.transactions"/></span></a>
+<a class="app-sidebar-link" href="<c:url value='/accounting/config/periods'/>"><span class="app-sidebar-label"><spring:message code="period.title"/></span></a>
+</c:if>
+<c:if test="${permissions.contains('client.accounts.read')}"><a class="app-sidebar-link" href="<c:url value='/accounting/config/transactions/client-finance'/>"><span class="app-sidebar-label"><spring:message code="client.accounts.title"/></span></a></c:if>
 </details>
+</c:if>
+<c:if test="${accountingWorkspace and permissions.contains('accounting.read')}">
+<a class="app-sidebar-link" href="<c:url value='/accounting/depreciation'/>"><span class="app-sidebar-label"><spring:message code="depreciation.title"/></span></a>
 </c:if>
 </details>
 </c:if>
-<c:if test="${(accountingWorkspace or directorWorkspace) and permissions.contains('accounting.report')}">
+
+<c:if test="${(accountingWorkspace or directorWorkspace) and (permissions.contains('accounting.report') or permissions.contains('client.read'))}">
 <details class="app-sidebar-section-group" data-nav-group="financial-reports" open>
-<summary class="app-sidebar-group-title"><ui:navigationCaret/><span><spring:message code="nav.reports"/></span></summary>
-<a class="app-sidebar-link" href="<c:url value='/accounting/statements'/>"><span class="app-sidebar-label"><spring:message code="gl.statements"/></span></a>
+<summary class="app-sidebar-group-title"><ui:navigationCaret/><span><spring:message code="nav.reports"/></span></summary><c:if test="${permissions.contains('accounting.report') and permissions.contains('client.read')}"><a class="app-sidebar-link" href="<c:url value='/reports/services'/>"><span class="app-sidebar-label"><spring:message code="catalog.reports"/></span></a></c:if>
+<c:if test="${permissions.contains('accounting.report')}"><a class="app-sidebar-link" href="<c:url value='/accounting/statements'/>"><span class="app-sidebar-label"><spring:message code="gl.statements"/></span></a></c:if>
+<c:if test="${permissions.contains('accounting.report') and (permissions.contains('accounting.setup') or permissions.contains('accounting.review'))}"><a class="app-sidebar-link" href="<c:url value='/accounting/statements/layout'/>"><span class="app-sidebar-label"><spring:message code="equity.layout"/></span></a><a class="app-sidebar-link" href="<c:url value='/accounting/statements/movements'/>"><span class="app-sidebar-label"><spring:message code="equity.movements"/></span></a></c:if>
 </details>
 </c:if>

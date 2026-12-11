@@ -1,5 +1,7 @@
 # Accounting receipt and payment export facsimiles
 
+Receipt, payment and journal PDF/Print use the same invoice renderer as sales invoices. It supplies the paper, artwork, customer/date panels, item columns, totals and continuation pages. Voucher posting and reversal evidence fits the invoice notes section. Voucher title, number, status and page labels come from the record. Sales payment instructions and the sales signature stamp apply only to invoices and proformas. The checks below document the earlier receipt and payment layout.
+
 The RECEIPT and PAYMENT PDF route retains JournalService authorization and uses a repeatable-read, read-only snapshot. No posting, approval, schema, permission, balance or audit mutation is introduced.
 
 ## Source and adaptation

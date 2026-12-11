@@ -1,6 +1,6 @@
 <%@ page pageEncoding="UTF-8" %>
-<dl class="fcms-details">
- <div><dt><spring:message code="gl.kind"/></dt><dd><spring:message code="gl.kind.${template.voucherKind()}"/></dd></div><div><dt><spring:message code="gl.cashFlowClassification"/></dt><dd><spring:message code="gl.flow.${template.cashFlow()}"/></dd></div>
+<dl class="fcms-details detail-facts">
+ <div><dt><spring:message code="gl.kind"/></dt><dd><spring:message code="gl.kind.${template.voucherKind()}"/></dd></div>
  <div><dt><spring:message code="gl.policy"/></dt><dd><c:out value="${template.policyReference()}"/></dd></div><div><dt><spring:message code="common.status"/></dt><dd><spring:message code="status.${template.state()}"/></dd></div>
  <div><dt><spring:message code="gl.maker"/></dt><dd><c:out value="${template.maker()}"/></dd></div><div><dt><spring:message code="gl.mapping.createdAt"/></dt><dd><c:out value="${appTime:display(template.createdAt())}"/></dd></div>
  <c:if test="${not empty template.checker()}"><div><dt><spring:message code="gl.checker"/></dt><dd><c:out value="${template.checker()}"/></dd></div><div><dt><spring:message code="gl.mapping.reviewedAt"/></dt><dd><c:out value="${appTime:display(template.reviewedAt())}"/></dd></div><div><dt><spring:message code="common.reason"/></dt><dd><c:out value="${template.reviewReason()}"/></dd></div></c:if>

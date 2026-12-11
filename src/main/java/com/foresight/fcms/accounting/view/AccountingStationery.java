@@ -32,6 +32,18 @@ public final class AccountingStationery {
     private PdfContentByte stream;
     private float y;
     private List<String> headers = List.of();
+    private List<String> groups = List.of();
+    private int[] spans = new int[0];
+
+    public void columnGroups(List<String> groups,int[] spans) {
+        this.groups=List.copyOf(groups);
+        this.spans=spans.clone();
+    }
+
+    public void continueTable() throws IOException {
+        endTable();
+        next();
+    }
     private float[] weights = new float[0];
     private boolean[] numeric = new boolean[0];
 
@@ -154,7 +166,26 @@ public final class AccountingStationery {
             lines.add(value);
             count = Math.max(count, value.size());
         }
-        if (y - count * 12 - 10 < 55) nextWithoutHeader();
+        var groupLines=new ArrayList<List<String>>();
+        int groupHeight=0;
+        for(int i=0;i<groups.size();i++) {
+            if(spans[i]<=1) {groupLines.add(List.of()); continue;}
+            float spanWidth=0;
+            for(int n=i;n<i+spans[i];n++) spanWidth+=width()*weights[n];
+            var parts=wrap(groups.get(i),point,spanWidth-10,headingFont);
+            groupLines.add(parts);
+            groupHeight=Math.max(groupHeight,parts.size()*12+4);
+        }
+        if (y - groupHeight - count * 12 - 10 < 55) nextWithoutHeader();
+        float edgeX=tableLeft();
+        for(int i=0;i<groupLines.size();i++) {
+            float right=edgeX;
+            for(int n=i;n<i+spans[i];n++) right+=width()*weights[n];
+            int n=0;
+            for(String part:groupLines.get(i)) draw(part,right-5,y-(n++)*12,point,true,true);
+            edgeX+=width()*weights[i];
+        }
+        y-=groupHeight;
         float x = tableLeft();
         for (int i = 0; i < lines.size(); i++) {
             for (int n = 0; n < lines.get(i).size(); n++) {

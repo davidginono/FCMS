@@ -1,5 +1,7 @@
 # Journal, opening and reversal export facsimiles
 
+These checks record the previous journal layout. Current PDFs use the shared [invoice and proforma stationery](sales-documents.md).
+
 ## Source and financial mapping
 
 The user authorized Microfinance reuse and requires original export formats. JournalStationery ports the journal Layout from Microfinance/accounting/service/VoucherPdfService.java to the installed OpenPDF renderer. It preserves the A4 geometry, NotoSans font, title/identity metadata positions, date/reference pairing, 523×38pt gray heading, original five column positions, writing rules, wrapping/continuation, words/totals/narration/posting sections and footer with voucher number/state and page N / total.

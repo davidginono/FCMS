@@ -3,7 +3,6 @@ package com.foresight.fcms.finance.ledger.model;
 public enum LedgerKind {
     INCOME("income", "nav.income"),
     PETTY("petty-cash", "nav.petty"),
-    CLOUD("cloud-backup", "nav.cloud"),
     BULK("bulk-sms", "nav.bulk");
     public final String route, title;
 

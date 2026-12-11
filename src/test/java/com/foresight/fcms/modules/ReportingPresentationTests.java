@@ -226,6 +226,53 @@ class ReportingPresentationTests {
     }
 
     @Test
+    void incomeTaxUsesSignedPeriodActivityAndKeepsTheNetResult() throws Exception {
+        var base = source(true, false);
+        var income = base.accounts().stream().filter(a -> a.current().id() == 5).findFirst().orElseThrow();
+        var costs = new ComparedAccount(
+                account(6, "411001", "Costs", "EXPENSE", "0", "720", "0", "720", "0"),
+                account(6, "411001", "Costs", "EXPENSE", "0", "610", "0", "610", "0"),
+                mapping(6, 4, ""));
+        var tax = new ComparedAccount(
+                account(7, "411002", "Income tax", "EXPENSE", "0", "45", "15", "30", "0"),
+                account(7, "411002", "Income tax", "EXPENSE", "0", "0", "10", "0", "10"),
+                new Mapping(106L, "411000", "Operating costs", "INCOME_TAX", 4, "", null, null, List.of(107L)));
+        var source = new Comparison(base.current(), base.previous(), base.previousFrom(),
+                base.previousTo(), List.of(income, costs, tax), base.generatedAt());
+
+        for (var locale : List.of(Locale.ENGLISH, Locale.forLanguageTag("sw"))) {
+            var doc = presentation.statement("income-statement", source, locale);
+            var rows = doc.rows().getLast();
+            assertEquals("gl.presentation.profitAfterTax", rows.drillLine());
+            assertEquals(List.of("250.00", "100.00"), rows.cells().subList(3, 5));
+            assertEquals(List.of("280.00", "90.00"), doc.rows().get(doc.rows().size() - 3).cells().subList(3, 5));
+            assertEquals(List.of("30.00", "(10.00)"), doc.rows().get(doc.rows().size() - 2).cells().subList(3, 5));
+            var expenseFamily = doc.rows().stream().filter(r -> "group-106".equals(r.drillLine())).findFirst().orElseThrow();
+            assertEquals(List.of("720.00", "610.00"), expenseFamily.cells().subList(3, 5));
+            var pdf = new PdfReader(new AccountingDocumentPdfService(messages()).statement(doc, locale));
+            try {
+                String text = new PdfTextExtractor(pdf).getTextFromPage(1);
+                for (var row : doc.rows().subList(doc.rows().size() - 3, doc.rows().size()))
+                    assertTrue(text.contains(row.label()), row.label());
+                assertTrue(text.contains("(10.00)"));
+            } finally {
+                pdf.close();
+            }
+            write("income-tax-" + locale.getLanguage(), doc, locale);
+        }
+
+        var noPrior = new Comparison(base.current(), null, base.previousFrom(), base.previousTo(),
+                List.of(income, costs, tax), base.generatedAt());
+        var doc = presentation.statement("income-statement", noPrior, Locale.ENGLISH);
+        assertTrue(doc.rows().stream().allMatch(r -> r.heading() || r.cells().get(4).equals("Unavailable")));
+        var unmapped = presentation.statement("income-statement", forType("income-statement", base), Locale.ENGLISH);
+        assertEquals("report.profit", unmapped.rows().getLast().drillLine());
+        var unavailable = unmapped.rows().subList(unmapped.rows().size() - 3, unmapped.rows().size() - 1);
+        assertEquals(List.of("Profit before tax", "Income tax expense"), unavailable.stream().map(StatementDocument.Row::label).toList());
+        assertTrue(unavailable.stream().allMatch(r -> r.drillLine() == null && r.cells().get(3).equals("Unavailable")));
+    }
+
+    @Test
     void mixedNotesDoNotPublishAnIncorrectFamilyNote() {
         var c = source(true, false);
         var pairs = new ArrayList<>(c.accounts());

@@ -117,7 +117,7 @@ public class ChartOfAccountsController {
         m.addAttribute(
                 "registerStatuses",
                 java.util.List.of("PENDING", "APPROVED", "REJECTED", "CANCELLED", "RETIRED"));
-        m.addAttribute("breadcrumbCurrent", "gl.account.details");
+        m.addAttribute("breadcrumbCurrentText",workspace.account().name());
         return "accounting/account-detail";
     }
 

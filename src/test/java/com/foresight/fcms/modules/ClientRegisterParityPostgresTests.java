@@ -5,9 +5,11 @@ import static org.junit.jupiter.api.Assertions.*;
 import com.foresight.fcms.client.category.dto.*;
 import com.foresight.fcms.client.category.model.ClientCategory;
 import com.foresight.fcms.client.category.service.ClientCategoryService;
-import com.foresight.fcms.client.dto.ClientRegisterPresentation;
+import com.foresight.fcms.client.service.ClientProfileService;
+import com.foresight.fcms.client.dto.ClientRegisterQuery;
+import com.foresight.fcms.shared.dto.RegisterQuery;
 import com.foresight.fcms.client.saccos.service.SaccosService;
-import com.foresight.fcms.client.service.ClientLifecycleService;
+import com.foresight.fcms.client.service.ClientContractService;
 
 import org.junit.jupiter.api.*;
 import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
@@ -41,7 +43,7 @@ import java.util.regex.Pattern;
         })
 @EnabledIfEnvironmentVariable(
         named = "FCMS_TEST_DB_URL",
-        matches = "jdbc:postgresql://127.0.0.1:5432/fcms_codex_verify_.*")
+        matches = "jdbc:postgresql://127[.]0[.]0[.]1:[0-9]{1,5}/fcms_codex_verify_[a-zA-Z0-9_]+")
 @TestInstance(TestInstance.Lifecycle.PER_CLASS)
 class ClientRegisterParityPostgresTests {
     static final String SCHEMA = "clients_" + UUID.randomUUID().toString().replace("-", "");
@@ -62,7 +64,8 @@ class ClientRegisterParityPostgresTests {
     @Autowired PasswordEncoder passwords;
     @Autowired ClientCategoryService categories;
     @Autowired SaccosService saccos;
-    @Autowired ClientLifecycleService lifecycle;
+    @Autowired ClientContractService contracts;
+    @Autowired ClientProfileService profiles;
 
     @org.springframework.beans.factory.annotation.Value("${local.server.port}")
     int port;
@@ -136,15 +139,16 @@ class ClientRegisterParityPostgresTests {
             assertEquals(category.isFinancialYearSupported(), r.financialYearId() != null);
             var edit = categories.formFor(category, id);
             long year = 1L;
-            edit.setFinancialYearId(year);
+            edit.setFinancialYearId(category == ClientCategory.OTHERS ? year : r.financialYearId());
             edit.setOperationalStatus("ACTIVE");
             edit.setProgrammerCost(new BigDecimal("7.89"));
             categories.updateClient(category, id, edit, null);
             var updated = categories.findClient(category, id);
             assertEquals(
-                    category.isFinancialYearEditable() ? Long.valueOf(year) : r.financialYearId(),
+                    r.financialYearId(),
                     updated.financialYearId());
             assertEquals(0, updated.programmerCost().compareTo(new BigDecimal("7.89")));
+            assertTrue(db.queryForObject("select exists(select 1 from audit_events where action='client.amount.update' and resource=? and resource_id=? and detail like '%field=programmerCost; before=%; after=7.89')",Boolean.class,category.getTableName(),id));
             assertThrows(
                     OptimisticLockingFailureException.class,
                     () -> categories.updateClient(category, id, edit, null));
@@ -161,6 +165,19 @@ class ClientRegisterParityPostgresTests {
     }
 
     @Test
+    void directSaccosAmountCorrectionsAreAuditedWithoutPostingAndStaleRetriesLeaveNoAudit() {
+        var f=saccos.newForm();f.setSaccosName("Audited correction");f.setRegion("Synthetic");f.setAnnualFee(new BigDecimal("1000.01"));f.setAmount(new BigDecimal("475.13"));
+        long id=saccos.createSaccos(f,null);int journals=db.queryForObject("select count(*) from gl_journals",Integer.class);
+        var edit=saccos.formFor(id);edit.setAmount(new BigDecimal("450.12"));edit.setWithholdingTax(new BigDecimal("25.01"));edit.setDatePaid(java.time.LocalDate.of(2026,11,1));saccos.updateSaccos(id,edit,null);
+        assertEquals(new BigDecimal("450.12"),saccos.findSaccos(id).amount());assertEquals(new BigDecimal("25.01"),saccos.findSaccos(id).withholdingTax());
+        assertEquals(journals,db.queryForObject("select count(*) from gl_journals",Integer.class));
+        assertEquals(2,db.queryForObject("select count(*) from audit_events where resource='saccos' and resource_id=? and action='client.amount.update'",Integer.class,id));
+        assertTrue(db.queryForObject("select exists(select 1 from audit_events where resource='saccos' and resource_id=? and detail like '%field=amount; before=475.13; after=450.12')",Boolean.class,id));
+        assertThrows(OptimisticLockingFailureException.class,()->saccos.updateSaccos(id,edit,null));
+        assertEquals(2,db.queryForObject("select count(*) from audit_events where resource='saccos' and resource_id=? and action='client.amount.update'",Integer.class,id));
+    }
+
+    @Test
     void othersIgnoreYearFiltersAndKeepHistoricValuesOutOfInputs() {
         long id =
                 categories.createClient(
@@ -174,9 +191,9 @@ class ClientRegisterParityPostgresTests {
         var list = categories.findClients(ClientCategory.OTHERS, f, PageRequest.of(0, 10));
         assertEquals(1, list.page().getTotalElements());
         assertNull(f.getFinancialYearId());
-        assertFalse(
-                ClientRegisterPresentation.columns(ClientCategory.OTHERS).stream()
-                        .anyMatch(c -> c.key().equals("financialYear")));
+        var profileQuery = new ClientRegisterQuery();
+        profileQuery.setSearch("Other all dates");
+        assertEquals(1,profiles.list("others",profileQuery,999999L,null).rows().size());
         var edit = categories.formFor(ClientCategory.OTHERS, id);
         edit.setFinancialYearId(999999L);
         categories.updateClient(ClientCategory.OTHERS, id, edit, null);
@@ -192,135 +209,42 @@ class ClientRegisterParityPostgresTests {
     }
 
     @Test
-    void lifecycleSeparatesInactivityFromDeletionAndRetainsReferences() {
-        for (var category : ClientCategory.values()) {
-            var f = form(category, "Protected " + category);
-            f.setAnnualFee(new BigDecimal("0.01"));
-            long id = categories.createClient(category, f, null);
-            var state = lifecycle.find(category.getSlug(), id);
-            assertTrue(state.blocked());
-            assertThrows(
-                    IllegalArgumentException.class,
-                    () -> lifecycle.change(category.getSlug(), id, state.version(), "delete"));
-            if (category.isOperationalStatusSupported()) {
-                lifecycle.change(category.getSlug(), id, state.version(), "deactivate");
-                assertEquals("INACTIVE", categories.findClient(category, id).operationalStatus());
-                assertEquals(
-                        f.getPaymentStatusId(),
-                        categories.findClient(category, id).paymentStatusId());
-                assertThrows(
-                        OptimisticLockingFailureException.class,
-                        () ->
-                                lifecycle.change(
-                                        category.getSlug(), id, state.version(), "deactivate"));
-            } else assertFalse(state.canDeactivate());
-            long unused =
-                    categories.createClient(category, form(category, "Unused " + category), null);
-            assertFalse(lifecycle.find(category.getSlug(), unused).blocked());
-            lifecycle.change(category.getSlug(), unused, 0, "delete");
-            assertEquals(
-                    0,
-                    db.queryForObject(
-                            "select count(*) from " + category.getTableName() + " where id=?",
-                            Integer.class,
-                            unused));
+    void editStatusIsIndependentOfPaymentAndMoney() {
+        for(var category:ClientCategory.values()) {
+            var f=form(category,"Status "+category);f.setAnnualFee(new BigDecimal("100.01"));f.setAmount(new BigDecimal("30.02"));
+            long id=categories.createClient(category,f,null);var edit=categories.formFor(category,id);edit.setOperationalStatus("INACTIVE");
+            categories.updateClient(category,id,edit,null);var row=categories.findClient(category,id);
+            assertEquals("INACTIVE",row.operationalStatus());assertEquals(f.getPaymentStatusId(),row.paymentStatusId());assertEquals(new BigDecimal("30.02"),row.amount());
+            var stale=edit;assertThrows(OptimisticLockingFailureException.class,()->categories.updateClient(category,id,stale,null));
+            edit=categories.formFor(category,id);edit.setOperationalStatus("INVALID");var invalid=edit;
+            assertThrows(IllegalArgumentException.class,()->categories.updateClient(category,id,invalid,null));
         }
-        var f = saccos.newForm();
-        f.setSaccosName("Linked saccos");
-        f.setRegion("Test");
-        long id = saccos.createSaccos(f, null);
-        db.execute(
-                "create table client_parity_links(id bigint primary key,client_id bigint references"
-                        + " saccos(id))");
-        db.update("insert into client_parity_links values(1,?)", id);
-        assertTrue(lifecycle.find("saccos", id).blocked());
-        assertThrows(
-                IllegalArgumentException.class, () -> lifecycle.change("saccos", id, 0, "delete"));
-        lifecycle.change("saccos", id, 0, "deactivate");
-        assertEquals("INACTIVE", saccos.findSaccos(id).operationalStatus());
-        assertTrue(db.queryForObject("select visible from saccos where id=?", Boolean.class, id));
-        var edit = saccos.formFor(id);
-        long original = edit.getFinancialYearId();
-        edit.setFinancialYearId(1L);
-        edit.setOperationalStatus("ACTIVE");
-        saccos.updateSaccos(id, edit, null);
-        assertEquals(original, saccos.formFor(id).getFinancialYearId());
-        actor(STAFF);
-        assertThrows(AccessDeniedException.class, () -> lifecycle.find("saccos", id));
     }
 
     @Test
     void eachDeclaredColumnHasABoundedServerSort() {
-        for (var category : ClientCategory.values()) {
-            var filter = new ClientCategoryFilter();
-            for (var column : ClientRegisterPresentation.columns(category)) {
-                filter.setSort(column.key());
-                for (String direction : List.of("asc", "desc")) {
+        var filter = new ClientRegisterQuery();
+        filter.setSize(10);
+        for (String category : List.of("saccos","amcos","unions","microfinance","others")) {
+            for (String column : List.of("name","entryDate","region","contract","memberCount","contacts","number")) {
+                filter.setSort(column);
+                for (String direction : List.of("asc","desc")) {
                     filter.setDirection(direction);
-                    assertTrue(
-                            categories
-                                            .findClients(category, filter, PageRequest.of(0, 10))
-                                            .page()
-                                            .getContent()
-                                            .size()
-                                    <= 10);
+                    assertTrue(profiles.list(category,filter,null,null).rows().size() <= 10);
                 }
             }
-        }
-        var filter = new com.foresight.fcms.client.saccos.dto.SaccosFilter();
-        for (var column : ClientRegisterPresentation.saccosColumns()) {
-            filter.setSort(column.key());
-            assertTrue(
-                    saccos.findSaccos(filter, PageRequest.of(0, 10, saccos.registerSort(filter)))
-                                    .page()
-                                    .getContent()
-                                    .size()
-                            <= 10);
         }
     }
 
     @Test
-    void competingLifecycleCommandsCannotBothCommit() throws Exception {
-        long id =
-                categories.createClient(
-                        ClientCategory.AMCOS,
-                        form(ClientCategory.AMCOS, "Concurrent lifecycle"),
-                        null);
-        var ready = new java.util.concurrent.CountDownLatch(2);
-        var start = new java.util.concurrent.CountDownLatch(1);
-        try (var pool = java.util.concurrent.Executors.newFixedThreadPool(2)) {
-            var results = new ArrayList<java.util.concurrent.Future<Boolean>>();
-            for (String command : List.of("delete", "deactivate"))
-                results.add(
-                        pool.submit(
-                                () -> {
-                                    actor(CLERK);
-                                    ready.countDown();
-                                    start.await();
-                                    try {
-                                        lifecycle.change("amcos", id, 0, command);
-                                        return true;
-                                    } catch (IllegalArgumentException
-                                            | OptimisticLockingFailureException expected) {
-                                        return false;
-                                    } finally {
-                                        clear();
-                                    }
-                                }));
-            assertTrue(ready.await(10, java.util.concurrent.TimeUnit.SECONDS));
-            start.countDown();
-            int successes = 0;
-            for (var result : results)
-                if (result.get(30, java.util.concurrent.TimeUnit.SECONDS)) successes++;
-            assertEquals(1, successes);
-            assertEquals(
-                    1,
-                    db.queryForObject(
-                            "select count(*) from audit_events where resource='amcos' and"
-                                    + " resource_id=? and action in"
-                                    + " ('client.delete','client.status.update')",
-                            Integer.class,
-                            id));
+    void competingStatusEditsCannotBothCommit() throws Exception {
+        long id=categories.createClient(ClientCategory.AMCOS,form(ClientCategory.AMCOS,"Concurrent status"),null);
+        var f=categories.formFor(ClientCategory.AMCOS,id);f.setOperationalStatus("INACTIVE");
+        var g=categories.formFor(ClientCategory.AMCOS,id);g.setClientName("Concurrent rename");
+        try(var pool=java.util.concurrent.Executors.newFixedThreadPool(2)) {
+            var start=new java.util.concurrent.CountDownLatch(1);var results=new ArrayList<java.util.concurrent.Future<Boolean>>();
+            for(var edit:List.of(f,g))results.add(pool.submit(()->{actor(CLERK);start.await();try{categories.updateClient(ClientCategory.AMCOS,id,edit,null);return true;}catch(OptimisticLockingFailureException expected){return false;}finally{clear();}}));
+            start.countDown();int successes=0;for(var result:results)if(result.get(30,java.util.concurrent.TimeUnit.SECONDS))successes++;assertEquals(1,successes);
         }
     }
 
@@ -341,20 +265,20 @@ class ClientRegisterParityPostgresTests {
             var f = form(category, "Contract " + category);
             f.setAnnualFee(new BigDecimal("123.45"));
             long id = categories.createClient(category, f, null);
-            lifecycle.updateContract(category.getSlug(), id, 0, pdf());
+            contracts.updateContract(category.getSlug(), id, 0, pdf());
             var r = categories.findClient(category, id);
             String old = r.contractFile();
             assertEquals(0, r.annualFee().compareTo(f.getAnnualFee()));
             assertTrue(categories.contract(category, id).exists());
-            lifecycle.updateContract(category.getSlug(), id, 1, pdf());
+            contracts.updateContract(category.getSlug(), id, 1, pdf());
             assertTrue(java.nio.file.Files.exists(java.nio.file.Path.of(CONTRACTS, old)));
             assertThrows(
                     OptimisticLockingFailureException.class,
-                    () -> lifecycle.updateContract(category.getSlug(), id, 1, pdf()));
+                    () -> contracts.updateContract(category.getSlug(), id, 1, pdf()));
             assertThrows(
                     IllegalArgumentException.class,
                     () ->
-                            lifecycle.updateContract(
+                            contracts.updateContract(
                                     category.getSlug(),
                                     id,
                                     2,
@@ -363,7 +287,7 @@ class ClientRegisterParityPostgresTests {
                                             "bad.pdf",
                                             "application/pdf",
                                             "invalid".getBytes())));
-            assertEquals(2, lifecycle.find(category.getSlug(), id).version());
+            assertEquals(2, contracts.find(category.getSlug(), id).version());
         }
     }
 
@@ -400,7 +324,7 @@ class ClientRegisterParityPostgresTests {
                             web, path, csrf(get(web, path + "/edit").body()), pdf().getBytes());
             assertEquals(200, stale.statusCode());
             assertTrue(stale.body().contains("fcms-alert"));
-            assertEquals(1, lifecycle.find(slug, id).version());
+            assertEquals(1, contracts.find(slug, id).version());
         }
     }
 
@@ -493,7 +417,108 @@ class ClientRegisterParityPostgresTests {
     }
 
     @Test
-    void nativeCreateEditRegistersAndLifecycleRenderForAllFiveCategories() throws Exception {
+    void profileRegistersExposeDownloadsAndNativePrint() throws Exception {
+        var web = session(CLERK);
+        for (String slug : List.of("saccos", "amcos", "unions", "microfinance", "others")) {
+            String route = "/clients/" + slug;
+            var register = get(web, route + "?lang=en");
+            assertEquals(200, register.statusCode(), slug);
+            assertTrue(register.body().contains("Add New Client"), slug);
+            assertTrue(register.body().contains("data-client-print href="), slug);
+            assertEquals("DENY", register.headers().firstValue("x-frame-options").orElseThrow());
+            var workbook = get(web, route + "/export.xlsx?financialYearId=2");
+            assertEquals(200, workbook.statusCode());
+            assertTrue(workbook.headers().firstValue("content-type").orElseThrow()
+                    .contains("application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"));
+            assertEquals(410, get(web, route + "/export.csv?financialYearId=2").statusCode());
+            var pdf = get(web, route + "/print.pdf?financialYearId=2");
+            assertEquals(200, pdf.statusCode(), slug);
+            assertEquals("DENY", pdf.headers().firstValue("x-frame-options").orElseThrow());
+            assertTrue(pdf.headers().firstValue("content-disposition").orElseThrow().startsWith("attachment;"));
+            assertTrue(workbook.headers().firstValue("content-disposition").orElseThrow().startsWith("attachment;"));
+            var print = get(web, route + "/print?financialYearId=2");
+            assertTrue(print.body().contains("data-client-print-ready"), slug);
+            assertEquals("SAMEORIGIN", print.headers().firstValue("x-frame-options").orElseThrow());
+            assertEquals(200, print.statusCode(), slug);
+        }
+    }
+
+    @Test
+    void largeFilteredRegisterDefaultsToAllMatchingRowsAcrossAllFormats() throws Exception {
+        db.update("insert into saccos(saccos_name, region, financial_year_id, client_status_id)"
+                + " select ? || i, 'Synthetic', 1, 1 from generate_series(1,2340) i", "FixtureBulkExport ");
+        try {
+            var web = session(CLERK);
+            String path = "/clients/saccos";
+            String filters = "?search=FixtureBulkExport&sort=number&direction=asc&page=3";
+            var workbook = download(web, path + "/export.xlsx" + filters);
+            assertEquals(200, workbook.statusCode());
+            try (var book = new org.apache.poi.xssf.usermodel.XSSFWorkbook(
+                    new java.io.ByteArrayInputStream(workbook.body()))) {
+                var rows = book.getSheetAt(0);
+                assertEquals(2340, rows.getLastRowNum());
+                assertEquals("FixtureBulkExport 1", rows.getRow(1).getCell(0).getStringCellValue());
+                assertEquals("FixtureBulkExport 2340", rows.getRow(2340).getCell(0).getStringCellValue());
+            }
+            var pdf = download(web, path + "/print.pdf" + filters);
+            assertEquals(200, pdf.statusCode());
+            try (var document = new com.lowagie.text.pdf.PdfReader(pdf.body())) {
+                assertTrue(document.getNumberOfPages() > 1);
+                assertTrue(new com.lowagie.text.pdf.parser.PdfTextExtractor(document)
+                        .getTextFromPage(document.getNumberOfPages()).contains("FixtureBulkExport 2340"));
+            }
+            var print = get(web, path + "/print" + filters);
+            assertEquals(200, print.statusCode());
+            assertTrue(print.body().contains("FixtureBulkExport 2340"));
+            assertTrue(print.body().contains("data-client-print-ready"));
+        } finally {
+            db.update("delete from saccos where saccos_name like ?", "FixtureBulkExport %");
+        }
+    }
+
+    @Test
+    void duplicateProfilesRenderOnceAndRegionFiltersRetainHistoricalRows() throws Exception {
+        String name = "FixtureRepeatProfile";
+        String insert = "insert into saccos(saccos_name, region, entry_date, financial_year_id, client_status_id, amount)"
+                + " values (?, ?, ?::date, ?, 1, ?) returning id";
+        long older = db.queryForObject(insert, Long.class, name, "Arusha", "2021-01-15", 1, 10);
+        long newer = db.queryForObject(insert, Long.class, name, "ARUSHA", "2021-01-15", 2, 25);
+        long otherDate = db.queryForObject(insert, Long.class, name, "Arusha", "2022-01-15", 1, 3);
+        db.queryForObject(insert, Long.class, name, "Mwanza", "2021-01-15", 2, 4);
+        db.update("update saccos set canonical_client_id=? where id=?", newer, older);
+        try {
+            var web = session(CLERK);
+            String route = "/clients/saccos";
+            var list = get(web, route + "?search=" + name + "&region=arusha");
+            assertEquals(200, list.statusCode());
+            assertTrue(list.body().contains("name=\"region\" value=\"arusha\""));
+            assertTrue(list.body().contains(route + "/" + newer + "\""));
+            assertTrue(list.body().contains(route + "/" + otherDate + "\""));
+            assertFalse(list.body().contains(route + "/" + older + "\""));
+            assertFalse(list.body().contains("Mwanza"));
+            assertTrue(list.body().contains("/export.xlsx?region=arusha"));
+            var workbook = download(web, route + "/export.xlsx?search=" + name + "&region=ARUSHA");
+            assertEquals(200, workbook.statusCode());
+            try (var book = new org.apache.poi.xssf.usermodel.XSSFWorkbook(
+                    new java.io.ByteArrayInputStream(workbook.body()))) {
+                assertEquals(2, book.getSheetAt(0).getLastRowNum());
+            }
+            var historical = get(web, route + "?search=" + name + "&region=arusha&financialYearId=1");
+            assertEquals(200, historical.statusCode());
+            assertTrue(historical.body().contains(route + "/" + older + "\""));
+            assertEquals(10, db.queryForObject("select amount from saccos where id=?", Integer.class, older));
+        } finally {
+            db.update("delete from saccos where saccos_name=?", name);
+        }
+    }
+
+    private HttpResponse<byte[]> download(HttpClient client, String path) throws Exception {
+        var request = HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + port).resolve(path)).GET().build();
+        return client.send(request, HttpResponse.BodyHandlers.ofByteArray());
+    }
+
+    @Test
+    void nativeCreateEditRegistersAndRetiredActionsRenderForAllFiveCategories() throws Exception {
         var web = session(CLERK);
         for (String slug : List.of("saccos", "amcos", "unions", "microfinance", "others")) {
             String route = "/clients/" + slug;
@@ -501,37 +526,28 @@ class ClientRegisterParityPostgresTests {
             assertEquals(200, create.statusCode(), slug);
             String html = create.body();
             boolean other = slug.equals("others");
-            assertEquals(!other, html.contains("id=\"financialYearId\""));
-            assertEquals(!other, html.contains("id=\"operationalStatus\""));
-            assertEquals(other, html.contains("id=\"contractUpload\""));
-            assertEquals(
-                    slug.equals("saccos") || slug.equals("unions"),
-                    html.contains("id=\"withholdingTax\""));
-            assertEquals(!slug.equals("microfinance"), html.contains("id=\"programmerCost\""));
-            assertFalse(html.contains("id=\"datePaid\""));
-            assertFalse(html.contains("id=\"essFee\""));
+            assertTrue(html.contains("id=\"name\"") && html.contains("id=\"contractUpload\""));
+            for(String field:List.of("financialYearId","operationalStatus","withholdingTax","programmerCost","datePaid","essFee"))
+                assertFalse(html.contains("id=\""+field+"\""),field);
             var fields = new LinkedHashMap<String, String>();
             fields.put("_csrf", csrf(html));
-            fields.put(slug.equals("saccos") ? "saccosName" : "clientName", "HTTP " + slug);
+            fields.put("name", "HTTP " + slug);
             fields.put("region", "Test");
             fields.put("entryDate", "2026-11-01");
-            fields.put("expireDate", "2026-10-31");
-            fields.put("annualFee", "100.01");
-            fields.put("financialYearId", "2");
-            fields.put("paymentStatusId", "2");
-            fields.put("operationalStatus", "ACTIVE");
+            fields.put("memberCount", "-1");
             var invalid = post(web, route, fields);
             assertEquals(200, invalid.statusCode());
-            assertTrue(invalid.body().contains("id=\"expireDate.errors\""), slug);
+            assertTrue(invalid.body().contains("id=\"memberCount.errors\""), slug);
             assertTrue(invalid.body().contains("HTTP " + slug));
-            fields.put("expireDate", "2027-11-01");
+            fields.put("memberCount", "25");
             fields.put("_csrf", csrf(invalid.body()));
             var saved = post(web, route, fields);
             assertEquals(302, saved.statusCode(), saved.body());
             String destination = saved.headers().firstValue("location").orElseThrow();
             assertTrue(destination.contains(route + "?"));
             assertTrue(destination.contains("_notice="));
-            if (!other) assertTrue(destination.contains("financialYearId=2"));
+            long yearId=db.queryForObject("select id from financial_year where fyear='2026'",Long.class);
+            if (!other) assertTrue(destination.contains("financialYearId="+yearId));
             var list = get(web, destination);
             assertEquals(200, list.statusCode());
             assertTrue(list.body().contains("Client created successfully."), slug);
@@ -549,42 +565,23 @@ class ClientRegisterParityPostgresTests {
             assertEquals(200, get(web, route + "/" + id).statusCode());
             var edit = get(web, route + "/" + id + "/edit");
             assertEquals(200, edit.statusCode());
-            assertEquals(
-                    slug.equals("microfinance"), edit.body().contains("id=\"financialYearId\""));
+            assertFalse(edit.body().contains("id=\"financialYearId\""));
             assertFalse(edit.body().contains("id=\"contractUpload\""));
             assertEquals(200, get(web, route + "/" + id + "/contract/edit").statusCode());
-            var confirm = get(web, route + "/" + id + "/lifecycle");
-            assertEquals(200, confirm.statusCode());
-            assertFalse(confirm.body().contains("value=\"delete\""));
-            if (!other) {
-                var deactivated =
-                        post(
-                                web,
-                                route + "/" + id + "/lifecycle",
-                                Map.of(
-                                        "version",
-                                        "0",
-                                        "action",
-                                        "deactivate",
-                                        "_csrf",
-                                        csrf(confirm.body())));
-                assertEquals(302, deactivated.statusCode());
-                assertTrue(
-                        get(web, deactivated.headers().firstValue("location").orElseThrow())
-                                .body()
-                                .contains("Client marked inactive."));
-            }
-            var sorted = get(web, route + "?financialYearId=2&sort=programmerCost&direction=desc");
+            assertEquals(404,get(web,route+"/"+id+"/lifecycle").statusCode());
+            assertEquals(404,get(web,route+"/"+id+"/finance").statusCode());
+            assertFalse(edit.body().contains("Client finances"));assertFalse(edit.body().contains("readonly=\"readonly\""));
+            assertTrue(edit.body().contains("id=\"operationalStatus\""));
+            var sorted = get(web, route + "?financialYearId="+yearId+"&sort=memberCount&direction=desc");
             assertEquals(200, sorted.statusCode());
-            assertTrue(sorted.body().contains("data-table-sort-key=\"programmerCost\""));
+            assertTrue(sorted.body().contains("data-table-sort-key=\"memberCount\""));
             assertTrue(sorted.body().contains(route + "/" + id + "/contract/edit"));
             assertTrue(list.body().contains("HTTP " + slug));
             var sw = get(web, route + "/new?lang=sw");
             assertEquals(200, sw.statusCode());
-            assertTrue(sw.body().contains("Hali ya malipo"));
+            assertTrue(sw.body().contains("Idadi ya wanachama"));
             assertEquals(200, get(web, route + "?lang=en").statusCode());
             assertEquals(200, get(web, route + "/print.pdf?financialYearId=2").statusCode());
-            assertEquals(200, get(web, route + "/export.csv?financialYearId=2").statusCode());
             assertEquals(403, post(web, route, Map.of("clientName", "No CSRF")).statusCode());
         }
         assertEquals(403, get(session(STAFF), "/clients/amcos").statusCode());

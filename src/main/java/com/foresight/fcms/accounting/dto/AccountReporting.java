@@ -8,7 +8,9 @@ import java.util.Set;
 public final class AccountReporting {
     private AccountReporting() {}
 
-    public record Settings(String section, Integer noteNumber, String noteText) {}
+    public record Settings(String section,Integer noteNumber,String noteText,String cashFlow){
+        public Settings(String section,Integer noteNumber,String noteText){this(section,noteNumber,noteText,"");}
+    }
 
     public record Version(
             long id,

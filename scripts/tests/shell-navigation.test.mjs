@@ -9,7 +9,7 @@ const search=await readFile(new URL('src/main/resources/static/js/live-search.js
 const css=await readFile(new URL('src/main/resources/static/css/console-shell.css',root),'utf8');
 const tableCss=await readFile(new URL('src/main/resources/static/css/resource-table.css',root),'utf8');
 const groupedCss=await readFile(new URL('src/main/resources/static/css/grouped-resource-table.css',root),'utf8');
-const fixture=`<header class="app-topbar"><button data-fcms-sidebar-toggle></button><div class="app-global-search"><input id="consoleNavigationSearch"><div id="navigation-search-results" hidden></div></div><form method="get" data-shell-language><select id="lang" name="lang" data-native-select="true" aria-label="Language"><option value="en">ENG</option><option value="sw">SW</option></select></form><div class="app-profile-control"><button data-shell-profile-toggle></button><div id="fcms-profile-panel" hidden><a href="/account">Account</a></div></div><form method="post" action="/logout"><input type="hidden" name="_csrf" value="test"></form></header><aside class="app-sidebar" data-fcms-sidebar-panel><button data-shell-sidebar-close></button><nav class="app-sidebar-nav"><details><summary>Office</summary><a href="/accounting/accounts">Chart of accounts</a><a href="/accounting/accounts/history">Account history</a></details><a href="/tasks">Tasks</a><a href="/dashboard">Dashboard</a></nav></aside><div data-fcms-sidebar-overlay class="hidden"></div><main></main>`;
+const fixture=`<header class="app-topbar"><button data-fcms-sidebar-toggle></button><div class="app-global-search"><input id="consoleNavigationSearch"><div id="navigation-search-results" hidden></div></div><form method="get" data-shell-language><select id="lang" name="lang" data-native-select="true" aria-label="Language"><option value="en">ENG</option><option value="sw">SW</option></select></form><div class="app-profile-control"><button data-shell-profile-toggle></button><div id="fcms-profile-panel" hidden><a href="/account">Account</a></div></div><form method="post" action="/logout"><input type="hidden" name="_csrf" value="test"></form></header><aside class="app-sidebar" data-fcms-sidebar-panel><h2 class="app-sidebar-toggle-label"><a href="/overview">Workspace</a></h2><button data-shell-sidebar-close></button><nav class="app-sidebar-nav"><details><summary>Office</summary><a href="/accounting/accounts">Chart of accounts</a><a href="/accounting/accounts/history">Account history</a></details><a href="/tasks">Tasks</a><a href="/overview">Overview</a></nav></aside><div data-fcms-sidebar-overlay class="hidden"></div><main></main>`;
 function setup(t,mobile=false,path='/accounting/accounts'){
  const dom=new JSDOM(`<style>${css}</style><body class="fcms-shell aws-console" data-nav-open="Open navigation" data-nav-close="Close navigation">${fixture}</body>`,{url:'http://fcms.test'+path,runScripts:'outside-only',pretendToBeVisual:true});
  t.after(()=>dom.window.close());const {window:w}=dom,urls=[],destinations=[];
@@ -19,10 +19,15 @@ function setup(t,mobile=false,path='/accounting/accounts'){
 }
 function key(w,target,value){target.dispatchEvent(new w.KeyboardEvent('keydown',{key:value,bubbles:true,cancelable:true}));}
 
-test('desktop close/expand uses the source rail while keeping the rail button operable',t=>{
+test('desktop collapse disables sidebar links immediately and keeps the rail button operable',t=>{
  const {d}=setup(t),sidebar=d.querySelector('aside'),nav=d.querySelector('nav'),close=d.querySelector('[data-shell-sidebar-close]');
- assert.equal(nav.inert,false);close.click();assert.equal(d.body.classList.contains('fcms-navigation-closed'),true);assert.equal(sidebar.inert,false);assert.equal(nav.inert,true);assert.equal(close.getAttribute('aria-label'),'Open navigation');
- close.click();assert.equal(nav.inert,false);assert.equal(close.getAttribute('aria-expanded'),'true');
+ const title=sidebar.querySelector('.app-sidebar-toggle-label');
+ assert.equal(nav.inert,false);assert.equal(title.inert,false);
+ title.querySelector('a').focus();close.click();
+ assert.equal(d.body.classList.contains('fcms-navigation-closed'),true);assert.equal(sidebar.inert,false);
+ assert.equal(nav.inert,true);assert.equal(title.inert,true);assert.equal(d.activeElement,close);
+ assert.equal(close.getAttribute('aria-label'),'Open navigation');
+ close.click();assert.equal(nav.inert,false);assert.equal(title.inert,false);assert.equal(close.getAttribute('aria-expanded'),'true');
  assert.equal(d.querySelector('[aria-current=page]').textContent,'Chart of accounts');
 });
 
@@ -75,10 +80,10 @@ test('COA group rows share one surface and selection remains visibly distinct',t
 });
 
 
-test('dashboard landing paths retain shell selection and open service navigation',t=>{
- for(const path of ['/dashboard','/admin/dashboard','/staff/dashboard','/accounting/dashboard','/director/dashboard']){
+test('Overview links retain shell selection and open service navigation',t=>{
+ for(const path of ['/overview','/overview?lang=sw']){
   const {d}=setup(t,false,path);
-  assert.equal(d.querySelector('[aria-current=page]').textContent,'Dashboard');
+  assert.equal(d.querySelector('[aria-current=page]').textContent,'Overview');
   assert.equal(d.body.classList.contains('fcms-navigation-closed'),false);
  }
 });
@@ -93,6 +98,8 @@ test('sidebar parents start expanded, share filled triangles and follow business
  for(const [,attributes,summary] of parents){assert.match(attributes,/\bopen\b/);assert.match(summary,/<ui:navigationCaret\s*\/>/);}
  const groups=parents.map(([,attributes])=>attributes.match(/data-nav-group="([^"]+)"/)[1]);
  assert.deepEqual(groups,['clients','sales','accounting-office','financial-transactions','vouchers','accounting-configuration','financial-reports','operations','administration']);
+ assert.match(finance,/not empty permissions and permissions\.contains\('client\.accounts\.read'\)/);
+ assert.equal((finance.match(/value='\/accounting\/config\/transactions\/client-finance'/g)||[]).length,1);
  assert.match(caret,/M8 11L12 5H4L8 11Z/);
  assert.match(css,/fill:currentColor/);
  assert.match(css,/details:not\(\[open\]\) > summary > \.app-navigation-caret/);

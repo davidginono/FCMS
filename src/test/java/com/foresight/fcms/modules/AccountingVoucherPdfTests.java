@@ -22,7 +22,7 @@ import java.time.*;
 import java.util.*;
 
 class AccountingVoucherPdfTests {
-    private static final Path OUTPUT = Path.of(".verification/voucher-facsimile");
+    private static final Path OUTPUT = Path.of(".verification/invoice-voucher-stationery");
 
     static AccountingDocumentPdfService service() {
         var messages = new ResourceBundleMessageSource();
@@ -113,7 +113,7 @@ class AccountingVoucherPdfTests {
         when(db.queryForList(anyString(), eq(Long.class), eq(42L))).thenReturn(List.of(1L));
         var vouchers=mock(VoucherService.class);
         when(vouchers.header(42)).thenReturn(Optional.empty());
-        return new JournalDocumentService(db, journals, vouchers).document(42, locale);
+        return new JournalDocumentService(db, journals, vouchers, mock(com.foresight.fcms.accounting.service.EquityReportingService.class)).document(42, locale);
     }
 
     @Test
@@ -133,7 +133,7 @@ class AccountingVoucherPdfTests {
     }
 
     @Test
-    void stationeryPreservesA4GeometryMoneyAndProvenanceInBothLanguages() throws Exception {
+    void stationeryUsesInvoicePaperAndPreservesMoneyAndProvenanceInBothLanguages() throws Exception {
         Files.createDirectories(OUTPUT);
         var service = service();
         for (String kind : List.of("RECEIPT", "PAYMENT")) {
@@ -141,11 +141,13 @@ class AccountingVoucherPdfTests {
                 var source = document(kind, false, locale);
                 byte[] bytes = service.voucher(source, locale);
                 var reader = new PdfReader(bytes);
-                assertEquals(1, reader.getNumberOfPages());
                 // OpenPDF serializes page bounds to hundredths of a point.
                 assertEquals(595.27563, reader.getPageSize(1).getWidth(), .01);
-                assertEquals(841.8898, reader.getPageSize(1).getHeight(), .01);
-                String text = new PdfTextExtractor(reader).getTextFromPage(1);
+                assertEquals(249 * 72 / 25.4, reader.getPageSize(1).getHeight(), .01);
+                var extraction = new PdfTextExtractor(reader);
+                var pages = new StringBuilder();
+                for (int n = 1; n <= reader.getNumberOfPages(); n++) pages.append(extraction.getTextFromPage(n));
+                String text = pages.toString();
                 for (String value :
                         List.of(
                                 "FCMS",
@@ -157,7 +159,7 @@ class AccountingVoucherPdfTests {
                                 "Independent review",
                                 "#41",
                                 "#43",
-                                "1 / 1")) assertTrue(text.contains(value), value);
+                                "1 / " + reader.getNumberOfPages())) assertTrue(text.contains(value), value);
                 assertFalse(text.contains("null"));
                 assertFalse(text.contains("(TZS) (TZS)"));
                 assertTrue(text.contains("12:10:11 EAT"));
@@ -169,7 +171,7 @@ class AccountingVoucherPdfTests {
                         new String(
                                 reader.getPageContent(1),
                                 java.nio.charset.StandardCharsets.ISO_8859_1);
-                assertTrue(graphics.contains("551 35 re"), "Original full-width stationery header");
+                assertTrue(graphics.contains(" Do") && graphics.contains("0 1 1 rg"), "Invoice artwork and cyan amount columns");
                 reader.close();
                 String name = kind.toLowerCase(Locale.ROOT) + "-" + locale.getLanguage();
                 Files.write(OUTPUT.resolve("spring-" + name + ".pdf"), bytes);

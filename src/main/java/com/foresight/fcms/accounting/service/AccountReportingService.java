@@ -34,7 +34,7 @@ public class AccountReportingService {
             """
             select v.*,m.first_name||' '||m.last_name maker_name,
              coalesce(c.first_name||' '||c.last_name,'') checker_name,
-             coalesce(b.section,'') before_section,b.note_no before_note,coalesce(b.note_text,'') before_text
+             coalesce(b.section,'') before_section,b.note_no before_note,coalesce(b.note_text,'') before_text,coalesce(b.cash_flow,'') before_cash_flow
             from gl_account_reporting v join users m on m.id=v.maker_id
             left join users c on c.id=v.checker_id left join gl_account_reporting b on b.id=v.base_id
             """;
@@ -53,11 +53,11 @@ public class AccountReportingService {
                 new Settings(
                         r.getString("section"),
                         r.getObject("note_no", Integer.class),
-                        r.getString("note_text")),
+                        r.getString("note_text"),r.getString("cash_flow")),
                 new Settings(
                         r.getString("before_section"),
                         r.getObject("before_note", Integer.class),
-                        r.getString("before_text")),
+                        r.getString("before_text"),r.getString("before_cash_flow")),
                 r.getString("reason"),
                 r.getString("state"),
                 r.getLong("maker_id"),
@@ -123,7 +123,17 @@ public class AccountReportingService {
     }
 
     private static boolean sectionEditable(AccountingViews.Account a) {
-        return a.depth() == 2 && Set.of("ASSET", "LIABILITY").contains(a.classification());
+        return !reportingSections(a).isEmpty();
+    }
+
+    private static Set<String> reportingSections(AccountingViews.Account a) {
+        if (a.depth() == 4 && a.classification().equals("EXPENSE")) return Set.of("INCOME_TAX");
+        if (a.depth() != 2) return Set.of();
+        return switch (a.classification()) {
+            case "ASSET" -> Set.of("CURRENT_ASSETS", "NON_CURRENT_ASSETS", "UNCLASSIFIED");
+            case "LIABILITY" -> Set.of("CURRENT_LIABILITIES", "NON_CURRENT_LIABILITIES", "UNCLASSIFIED");
+            default -> Set.of();
+        };
     }
 
     @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
@@ -196,9 +206,10 @@ public class AccountReportingService {
                 f.setSection(current.proposed().section());
                 f.setNoteNumber(current.proposed().noteNumber());
                 f.setNoteText(current.proposed().noteText());
+                f.setCashFlow(current.proposed().cashFlow());
             }
         }
-        if (retained == null && sectionEditable(a) && f.getSection().isEmpty())
+        if (retained == null && a.depth() == 2 && sectionEditable(a) && f.getSection().isEmpty())
             f.setSection("UNCLASSIFIED");
         return new Setup(a, f, sectionEditable(a));
     }
@@ -251,8 +262,8 @@ public class AccountReportingService {
         long id =
                 db.queryForObject(
                         """
-                        insert into gl_account_reporting(account_id,account_version,base_id,section,note_no,note_text,reason,maker_id,request_key,payload_hash)
-                        values (?,?,?,?,?,?,?,?,?,?) returning id
+                        insert into gl_account_reporting(account_id,account_version,base_id,section,note_no,note_text,reason,maker_id,request_key,payload_hash,cash_flow)
+                        values (?,?,?,?,?,?,?,?,?,?,?) returning id
                         """,
                         Long.class,
                         account,
@@ -264,7 +275,7 @@ public class AccountReportingService {
                         f.getReason().strip(),
                         actor.id(),
                         f.getRequestKey(),
-                        fingerprint);
+                        fingerprint,f.getCashFlow());
         audit.record(
                 actor.id(),
                 "accounting.reporting.propose",
@@ -366,19 +377,11 @@ public class AccountReportingService {
     }
 
     private static void validate(AccountingViews.Account a, ReportingForm f) {
+        if(f.getCashFlow()==null || !Set.of("","OPERATING","INVESTING","FINANCING").contains(f.getCashFlow())
+                || !f.getCashFlow().isEmpty() && (a.cashAccount() || a.depth()!=4))
+            throw new com.foresight.fcms.shared.validation.FieldValidationException("error.invalid","cashFlow");
         var section = f.getSection();
-        if (!section.isEmpty()
-                && (!sectionEditable(a)
-                        || !(a.classification().equals("ASSET")
-                                        ? Set.of(
-                                                "CURRENT_ASSETS",
-                                                "NON_CURRENT_ASSETS",
-                                                "UNCLASSIFIED")
-                                        : Set.of(
-                                                "CURRENT_LIABILITIES",
-                                                "NON_CURRENT_LIABILITIES",
-                                                "UNCLASSIFIED"))
-                                .contains(section)))
+        if (!section.isEmpty() && !reportingSections(a).contains(section))
             throw new IllegalArgumentException("gl.reporting.sectionInvalid");
         if ((f.getNoteNumber() == null || f.getNoteNumber() == 0) && !f.getNoteText().isBlank())
             throw new IllegalArgumentException("gl.reporting.noteRequired");
@@ -398,6 +401,7 @@ public class AccountReportingService {
                 out.writeUTF(f.getSection());
                 out.writeInt(f.getNoteNumber() == null ? -1 : f.getNoteNumber());
                 out.writeUTF(f.getNoteText().strip());
+                if(!f.getCashFlow().isEmpty()) out.writeUTF(f.getCashFlow());
                 out.writeUTF(f.getReason().strip());
             }
             return HexFormat.of()

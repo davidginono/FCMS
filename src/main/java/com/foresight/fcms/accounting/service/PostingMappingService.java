@@ -294,6 +294,7 @@ public class PostingMappingService {
                         f.getEvent(),
                         transaction))) throw new IllegalArgumentException("error.invalid");
         var rules = validatedRules(f);
+        for(var rule:rules) validateServiceRule(transaction,f.getVoucherKind(),rule.getDebitAccountId(),rule.getCreditAccountId());
         String hash = fingerprint(f);
         db.queryForList(
                 "select pg_advisory_xact_lock(hashtextextended(?,0))",
@@ -362,7 +363,10 @@ public class PostingMappingService {
                     default -> "CANCELLED";
                 };
         if (state.equals("APPROVED")) {
-            for (var rule : rules(id)) validatePair(rule.debitAccountId(),rule.creditAccountId(),mapping.voucherKind(),mapping.cashFlow());
+            for (var rule : rules(id)) {
+                validatePair(rule.debitAccountId(),rule.creditAccountId(),mapping.voucherKind(),mapping.cashFlow());
+                validateServiceRule(mapping.transactionId(),mapping.voucherKind(),rule.debitAccountId(),rule.creditAccountId());
+            }
             validatePair(
                     mapping.debitAccountId(),
                     mapping.creditAccountId(),
@@ -404,15 +408,57 @@ public class PostingMappingService {
                 reason.trim());
     }
 
+    @Transactional(readOnly=true)
+    public String cashFlowForRules(PostingMappingForm form) {
+        access.require("accounting.setup");
+        var flows=new HashSet<String>();
+        for(var rule:form.getRules()) {
+            if(rule.getDebitAccountId()==null || rule.getCreditAccountId()==null)
+                throw new IllegalArgumentException("accounting.error.mappingAccounts");
+            var pair=db.query("""
+                select a.id,(a.cash_account or a.code='111000'),coalesce(r.cash_flow,'')
+                from gl_accounts a left join gl_account_reporting r on r.account_id=a.id and r.state='APPROVED'
+                where a.active and (a.depth=4 or a.code='111000') and a.id in (?,?)
+                """,(r,n)->Map.entry(r.getBoolean(2),r.getString(3)),rule.getDebitAccountId(),rule.getCreditAccountId());
+            if(pair.size()!=2) throw new IllegalArgumentException("accounting.error.mappingAccounts");
+            if(pair.get(0).getKey().equals(pair.get(1).getKey())) flows.add(pair.get(0).getKey()?"INTERNAL":"NONE");
+            else {
+                String flow=pair.stream().filter(a->!a.getKey()).findFirst().orElseThrow().getValue();
+                if(flow.isEmpty()) throw new IllegalArgumentException("voucher.cashFlowAccount");
+                flows.add(flow);
+            }
+        }
+        if(flows.size()!=1) throw new IllegalArgumentException("accounting.error.mappingFlow");
+        return flows.iterator().next();
+    }
+
+    private void validateServiceRule(long transaction,String kind,long debit,long credit) {
+        boolean invalid=Boolean.TRUE.equals(db.queryForObject("""
+            select exists(
+                select 1 from gl_transactions t join fcms_service_activities sa on sa.activity_id=t.activity_id
+                join gl_accounts d on d.id=? join gl_accounts c on c.id=?
+                left join fcms_catalog_fields df on df.catalog_id=sa.service_id and df.account_id=d.id and df.retired is null
+                left join fcms_catalog_fields cf on cf.catalog_id=sa.service_id and cf.account_id=c.id and cf.retired is null
+                where t.id=? and not case ?
+                    when 'JOURNAL' then (df.id is not null and d.classification='ASSET' and cf.id is not null and c.classification='INCOME')
+                                      or (d.classification='LIABILITY' and cf.id is not null and c.classification='ASSET')
+                    when 'RECEIPT' then d.code='111000' and cf.id is not null and c.classification='ASSET'
+                    when 'PAYMENT' then c.code='111000' and df.id is not null and d.classification='EXPENSE'
+                    else false end)
+            """,Boolean.class,debit,credit,transaction,kind));
+        if(invalid) throw new com.foresight.fcms.shared.validation.FieldValidationException(
+                "catalog.accountMismatch","rules[0].debitAccountId","rules[0].creditAccountId");
+    }
+
     private void validatePair(Long debit, Long credit, String kind, String flow) {
         if (debit == null || credit == null || debit.equals(credit))
             throw new IllegalArgumentException("accounting.error.mappingAccounts");
         var accounts =
                 db.query(
-                        "select id,cash_account from gl_accounts where active and depth=4 and"
+                        "select id,(cash_account or code='111000') from gl_accounts where active and (depth=4 or (code='111000' and ?<>'JOURNAL')) and"
                                 + " id=any(?) order by id for share",
                         (r, n) -> Map.entry(r.getLong(1), r.getBoolean(2)),
-                        (Object) new Long[] {debit, credit});
+                        kind, new Long[] {debit, credit});
         if (accounts.size() != 2)
             throw new IllegalArgumentException("accounting.error.mappingAccounts");
         var byId = new HashMap<Long, Boolean>();

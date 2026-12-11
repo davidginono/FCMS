@@ -26,7 +26,7 @@ else:raise AssertionError('Fixture readiness timeout')
 root=Path(args.output);root.mkdir(parents=True,exist_ok=True);checks=[];errors=[]
 with sync_playwright() as p:
  b=p.chromium.launch(executable_path='/usr/bin/chromium',headless=True,args=['--no-sandbox']);page=b.new_page(viewport={'width':1440,'height':960});page.on('pageerror',lambda e:errors.append(str(e)))
- page.goto(base+'/login');page.locator('[name=email]').fill(os.environ['FCMS_UI_EMAIL']);page.locator('[name=password]').fill(os.environ['FCMS_UI_PASSWORD']);page.locator('button[type=submit]').click();page.wait_for_url('**/dashboard')
+ page.goto(base+'/login');page.locator('[name=email]').fill(os.environ['FCMS_UI_EMAIL']);page.locator('[name=password]').fill(os.environ['FCMS_UI_PASSWORD']);page.locator('button[type=submit]').click();page.wait_for_url(lambda url: url.split('?')[0].endswith(('/overview', '/admin/users')))
  for lang in ['en','sw']:
   for width in [320,375,768,1024,1440,1920]:
    page.set_viewport_size({'width':width,'height':960})

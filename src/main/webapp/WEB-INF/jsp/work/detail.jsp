@@ -1,10 +1,10 @@
 <%@ page contentType="text/html; charset=UTF-8" pageEncoding="UTF-8" %>
-<%@ include file="/WEB-INF/jsp/shared/header.jspf" %>
-<c:if test="${not empty actionError}"><div class="fcms-alert" role="alert"><spring:message code="error.conflict"/></div></c:if><div class="app-page-header">
-<h1 class="app-page-title">
-<c:out value="${record.subject()}" />
-</h1>
-<div class="app-actions">
+<%@ taglib prefix="c" uri="jakarta.tags.core" %>
+<%@ taglib prefix="spring" uri="http://www.springframework.org/tags" %>
+<c:set var="breadcrumbCurrentText" value="${record.subject()}"/>
+<%@ include file="header.jspf" %>
+<div class="resource-detail">
+<c:if test="${not empty actionError}"><div class="fcms-alert" role="alert"><spring:message code="error.conflict"/></div></c:if><ui:detailHeader title="${breadcrumbCurrentText}">
 <c:if test="${commands.prepare()}">
 <a class="app-btn btn-neutral" href="<c:url value='${baseUrl}/${record.id()}/edit'/>">
 <spring:message code="common.edit" />
@@ -46,11 +46,9 @@
 </button>
 </form>
 </c:if>
-
-
-</div>
-</div>
-<dl class="fcms-details">
+</ui:detailHeader>
+<ui:detailSection label="detail.summary">
+<dl class="detail-facts">
 <div>
 <dt>
 <spring:message code="common.staff" />
@@ -64,7 +62,7 @@
 <spring:message code="common.client" />
 </dt>
 <dd>
-<c:out value="${record.client()}" />
+<ui:detailValue value="${record.client()}"/>
 </dd>
 </div></c:if>
 <div>
@@ -85,7 +83,7 @@
 </div>
 <div>
 <dt>
-<spring:message code="common.description" />
+<spring:message code="${kind.name()=='REPORT' ? 'work.activity' : 'common.description'}" />
 </dt>
 <dd>
 <c:out value="${record.description()}" />
@@ -96,7 +94,7 @@
 <spring:message code="work.type" />
 </dt>
 <dd>
-<c:choose><c:when test="${kind.name()=='REPORT' and record.workType()=='GROUP'}"><spring:message code="work.group"/></c:when><c:when test="${kind.name()=='REPORT' and (empty record.workType() or record.workType()=='INDIVIDUAL')}"><spring:message code="work.individual"/></c:when><c:otherwise><c:out value="${record.workType()}"/></c:otherwise></c:choose>
+<c:choose><c:when test="${kind.name()=='REPORT' and record.workType()=='GROUP'}"><spring:message code="work.group"/></c:when><c:when test="${kind.name()=='REPORT' and (empty record.workType() or record.workType()=='INDIVIDUAL')}"><spring:message code="work.individual"/></c:when><c:otherwise><ui:detailValue value="${record.workType()}"/></c:otherwise></c:choose>
 </dd>
 </div></c:if>
 <c:if test="${kind.name()=='REPORT'}"><div>
@@ -112,7 +110,7 @@
 <spring:message code="work.explanation" />
 </dt>
 <dd>
-<c:out value="${record.explanation()}" />
+<ui:detailValue value="${record.explanation()}"/>
 </dd>
 </div></c:if>
 <c:if test="${kind.name()=='TASK'}"><div>
@@ -120,7 +118,7 @@
 <spring:message code="work.allowance" />
 </dt>
 <dd>
-<c:out value="${record.allowance()}" />
+<fmt:formatNumber value="${record.allowance()}" minFractionDigits="2" maxFractionDigits="2"/>
 </dd>
 </div></c:if>
 <c:if test="${kind.name()=='TASK'}"><div>
@@ -128,7 +126,7 @@
 <spring:message code="common.amount" />
 </dt>
 <dd>
-<c:out value="${record.amount()}" />
+<fmt:formatNumber value="${record.amount()}" minFractionDigits="2" maxFractionDigits="2"/>
 </dd>
 </div></c:if>
 <div>
@@ -136,7 +134,7 @@
 <spring:message code="common.status" />
 </dt>
 <dd>
-<spring:message code="status.${record.status()}" text="${record.status()}"/>
+<ui:detailStatus state="${record.status()}"/>
 </dd>
 </div>
 <div>
@@ -144,13 +142,13 @@
 <spring:message code="common.comment" />
 </dt>
 <dd>
-<c:out value="${record.reviewComment()}" />
+<ui:detailValue value="${record.reviewComment()}"/>
 </dd>
 </div>
 <c:if test="${not empty participants}">
 <div>
 <dt>
-<spring:message code="common.staff" />
+<spring:message code="work.team" />
 </dt>
 <dd>
 <c:forEach items="${participants}" var="participant">
@@ -164,6 +162,7 @@
 <div><dt><spring:message code="work.createdBy"/></dt><dd><c:out value="${record.creator()}"/></dd></div>
 <div><dt><spring:message code="work.preparedBy"/></dt><dd><c:choose><c:when test="${not empty record.preparer()}"><c:out value="${record.preparer()}"/></c:when><c:otherwise><spring:message code="gl.presentation.unavailable"/></c:otherwise></c:choose></dd></div>
 </dl>
+</ui:detailSection>
 
 <c:if test="${commands.review()}">
 <section class="erp-resource-section" aria-labelledby="work-detail-section-1">
@@ -200,4 +199,5 @@
 <button class="app-btn btn-neutral" type="submit"><spring:message code="work.confirmWithdraw"/></button>
 </form></details>
 </c:if>
+</div>
 <%@ include file="/WEB-INF/jsp/shared/footer.jspf" %>

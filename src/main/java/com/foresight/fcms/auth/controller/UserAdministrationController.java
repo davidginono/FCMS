@@ -9,7 +9,10 @@ import com.foresight.fcms.auth.service.AccessService;
 import com.foresight.fcms.auth.service.UserAdministrationService;
 import com.foresight.fcms.shared.dto.RegisterQuery;
 
+import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.Valid;
+import org.springframework.context.i18n.LocaleContextHolder;
+import org.springframework.security.core.context.SecurityContextHolder;
 
 import org.springframework.stereotype.Controller;
 import org.springframework.ui.Model;
@@ -65,8 +68,9 @@ public class UserAdministrationController {
     }
 
     @PostMapping
-    public String save(@Valid @ModelAttribute("form") UserForm f, BindingResult b, Model m, RedirectAttributes redirect) {
-        return save(null, f, b, m, redirect);
+    public String save(@Valid @ModelAttribute("form") UserForm f, BindingResult b, Model m,
+                       RedirectAttributes redirect, HttpServletRequest request) {
+        return save(null, f, b, m, redirect, request);
     }
 
     @PostMapping("/{id}")
@@ -74,11 +78,19 @@ public class UserAdministrationController {
             @PathVariable Long id,
             @Valid @ModelAttribute("form") UserForm f,
             BindingResult b,
-            Model m, RedirectAttributes redirect) {
+            Model m, RedirectAttributes redirect, HttpServletRequest request) {
         if (!b.hasErrors())
             try {
-                long saved = users.save(id, f);
-                return ResourceFeedback.success(redirect, "/admin/users", id == null ? "feedback.userCreated" : "feedback.saved", "/admin/users/" + saved + "/edit");
+                var saved = users.save(id, f);
+                if (saved.signInRequired()) {
+                    String language = LocaleContextHolder.getLocale().getLanguage().equals("sw") ? "sw" : "en";
+                    var session = request.getSession(false);
+                    if (session != null) session.invalidate();
+                    SecurityContextHolder.clearContext();
+                    return ResourceFeedback.success(redirect, "/login?lang=" + language, "auth.accountUpdatedSignIn", null);
+                }
+                return ResourceFeedback.success(redirect, "/admin/users",
+                        id == null ? "feedback.userCreated" : "feedback.saved", "/admin/users/" + saved.id() + "/edit");
             } catch (IllegalArgumentException e) {
                 if (java.util.Set.of("error.passwordDefault", "error.password").contains(e.getMessage())) b.rejectValue("password", e.getMessage());
                 else FormErrors.reject(b, e,

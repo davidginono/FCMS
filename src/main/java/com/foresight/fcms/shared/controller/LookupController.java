@@ -29,4 +29,16 @@ public class LookupController {
             @RequestParam(defaultValue = "0") int page) {
         return clients.search(search, page);
     }
+
+    @GetMapping("/activity-clients")
+    public com.foresight.fcms.shared.dto.ChoicePage<ActivityClient> activityClients(
+            @RequestParam(defaultValue = "") String search,
+            @RequestParam(defaultValue = "0") int page) {
+        var result = clients.voucherClients(search, page);
+        return new com.foresight.fcms.shared.dto.ChoicePage<>(
+                result.items().stream().map(c -> new ActivityClient(c.id(), c.getLabel())).toList(),
+                result.page(), result.hasNext());
+    }
+
+    public record ActivityClient(String id, String name) {}
 }

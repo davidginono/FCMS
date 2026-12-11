@@ -110,11 +110,6 @@ public class LedgerReportPdfService {
                 widths = List.of(8f, 24f, 24f, 30f, 45f, 25f, 25f, 17f, 17f, 31f, 31f);
                 aligns = List.of("C", "L", "L", "L", "L", "R", "R", "R", "R", "R", "R");
             }
-            case CLOUD -> {
-                keys = new String[] {"no", "date", "in", "out"};
-                widths = List.of(10f, 40f, 70f, 70f);
-                aligns = List.of("C", "L", "R", "R");
-            }
             default -> {
                 keys = new String[] {"no", "actor", "date", "category", "description", "in", "out"};
                 widths = List.of(10f, 30f, 25f, 30f, 132f, 25f, 25f);
@@ -123,7 +118,6 @@ public class LedgerReportPdfService {
         }
         for (String key : keys) headers.add(label("legacyReport." + key, locale));
         var rows = new ArrayList<List<String>>();
-        var notes = new ArrayList<String>();
         for (var row : source.rows()) {
             String number = Integer.toString(rows.size() + 1);
             String correction =
@@ -170,7 +164,6 @@ public class LedgerReportPdfService {
                                         units(row.units() < 0 ? Math.negateExact(row.units()) : 0),
                                         units(Math.subtractExact(row.unitBalance(), row.units())),
                                         units(row.unitBalance()));
-                        case CLOUD -> List.of(number, date, in, out);
                         default ->
                                 List.of(
                                         number,
@@ -181,17 +174,6 @@ public class LedgerReportPdfService {
                                         in,
                                         out);
                     });
-            if (kind == LedgerKind.CLOUD && !correction.isBlank())
-                notes.add(
-                        label("legacyReport.no", locale)
-                                + " "
-                                + number
-                                + " | #"
-                                + row.id()
-                                + " | "
-                                + row.reference()
-                                + " | "
-                                + correction);
         }
         var totals = new ArrayList<Total>();
         if (kind == LedgerKind.BULK)
@@ -206,14 +188,6 @@ public class LedgerReportPdfService {
                                     ""),
                             List.of(131f, 25f, 25f, 17f, 17f, 62f),
                             0));
-        else if (kind == LedgerKind.CLOUD)
-            totals.add(
-                    new Total(
-                            List.of(
-                                    label("legacyReport.totalBalance", locale),
-                                    money(source.movement())),
-                            List.of(120f, 70f),
-                            5));
         else if (kind == LedgerKind.PETTY) {
             totals.add(
                     new Total(
@@ -267,6 +241,6 @@ public class LedgerReportPdfService {
                 aligns,
                 rows,
                 totals,
-                notes);
+                List.of());
     }
 }

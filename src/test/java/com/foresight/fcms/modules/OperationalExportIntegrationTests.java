@@ -3,9 +3,7 @@ package com.foresight.fcms.modules;
 import static org.junit.jupiter.api.Assertions.*;
 
 import com.foresight.fcms.client.service.CloudBillingService;
-import com.foresight.fcms.finance.ledger.dto.LedgerForm;
 import com.foresight.fcms.finance.ledger.model.LedgerKind;
-import com.foresight.fcms.finance.ledger.service.LedgerService;
 import com.foresight.fcms.shared.dto.RegisterQuery;
 import com.lowagie.text.pdf.PdfReader;
 import com.lowagie.text.pdf.parser.PdfTextExtractor;
@@ -54,7 +52,6 @@ class OperationalExportIntegrationTests {
 
     @Autowired JdbcTemplate db;
     @Autowired PasswordEncoder passwords;
-    @Autowired LedgerService ledger;
     @Autowired CloudBillingService billing;
     @Autowired com.foresight.fcms.finance.expense.service.ExpenseCategoryService expenseCategories;
     @Autowired com.foresight.fcms.finance.expense.service.ExpenseService expenses;
@@ -119,13 +116,12 @@ class OperationalExportIntegrationTests {
                         UUID.randomUUID());
         actor("admin@fcms.local");
         for (var kind : LedgerKind.values()) {
-            var form = new LedgerForm();
-            form.setAmount(new BigDecimal("100.11"));
-            form.setDescription("Synthetic export movement");
-            form.setCategory("Office");
-            form.setReference("SYNTHETIC-REF-" + kind);
-            if (kind == LedgerKind.BULK) {form.setUnits(13);form.setOperation("STOCK_PURCHASE");}
-            entries.put(kind, ledger.post(kind, form));
+            boolean bulk = kind == LedgerKind.BULK;
+            var movement = new AccountingHistoryFixtures.LedgerMovement(
+                    bulk ? "-100.11" : "100.11", "Synthetic export movement", bulk ? "STOCK_PURCHASE" : "Office");
+            movement.reference = "SYNTHETIC-REF-" + kind;
+            if (bulk) movement.units = 13;
+            entries.put(kind, AccountingHistoryFixtures.ledgerEntry(db, kind, movement, "admin@fcms.local"));
         }
         SecurityContextHolder.clearContext();
         for (int n = 0; n < 11; n++)
@@ -329,11 +325,15 @@ class OperationalExportIntegrationTests {
             for (String lang : List.of("en", "sw")) {
                 String rendered = pdf(admin, path + "&lang=" + lang);
                 assertFalse(rendered.isBlank(), path);
-                if (path.matches(
-                        "/clients/(saccos|amcos|unions|microfinance|others)/print\\.pdf.*"))
-                    assertTrue(
-                            rendered.contains(lang.equals("sw") ? "Imelipwa" : "Paid"),
-                            path + " " + lang);
+                if (path.matches("/clients/(saccos|amcos|unions|microfinance|others)/print\\.pdf.*")) {
+                    assertTrue(rendered.contains("SyntheticExportClient"), path + " " + lang);
+                    String headings = rendered.toLowerCase(java.util.Locale.ROOT);
+                    for (String heading : lang.equals("sw")
+                            ? List.of("tareheyakujiunga", "idadiyawanachama", "nambayamteja")
+                            : List.of("dateofjoining", "numberofmembers", "clientnumber")) {
+                        assertTrue(headings.contains(heading), path + " " + lang + " " + heading);
+                    }
+                }
             }
         String scoped = pdf(admin, "/tasks/print.pdf?ownerId=" + staff + "&clientId=" + client);
         assertTrue(scoped.contains("OWN-ACTIVITY-731"));
@@ -341,64 +341,49 @@ class OperationalExportIntegrationTests {
     }
 
     @Test
-    void paidAndUnpaidSummaryExportsAreReachableFromTheFilteredRegister() throws Exception {
+    void paymentStatusFiltersArePreservedInTheSharedRegisterAndPdf() throws Exception {
+        db.update("""
+                insert into saccos(saccos_name,region,financial_year_id,client_status_id)
+                values ('Synthetic Outstanding Client','Test',1,2)
+                """);
         var web = browser("admin@fcms.local", "ChangeMe123!");
-        for (String status : List.of("1", "2")) {
-            var response =
-                    web.send(
-                            request("/clients/saccos?financialYearId=1&paymentStatusId=" + status)
-                                    .GET()
-                                    .build(),
-                            HttpResponse.BodyHandlers.ofString());
+        for (int status : List.of(1, 2)) {
+            String params = "?financialYearId=1&paymentStatusId=" + status;
+            var response = web.send(request("/clients/saccos" + params).GET().build(),
+                    HttpResponse.BodyHandlers.ofString());
             assertEquals(200, response.statusCode());
-            var link =
-                    java.util.regex.Pattern.compile("<a[^>]*data-table-export=\"payment\"[^>]*>")
-                            .matcher(response.body());
+            var link = java.util.regex.Pattern.compile("<a[^>]*data-table-export=\"pdf\"[^>]*>")
+                    .matcher(response.body());
             assertTrue(link.find());
-            assertFalse(link.group().contains("hidden"));
-            assertTrue(
-                    link.group()
-                            .contains(
-                                    status.equals("1") ? "/paid/print.pdf" : "/unpaid/print.pdf"));
+            assertTrue(link.group().contains("/clients/saccos/print.pdf"));
             assertTrue(link.group().contains("financialYearId=1"));
+            assertTrue(link.group().contains("paymentStatusId=" + status));
+            String selected = status == 1 ? "Synthetic Export Client" : "Synthetic Outstanding Client";
+            String excluded = status == 1 ? "Synthetic Outstanding Client" : "Synthetic Export Client";
+            assertTrue(response.body().contains(selected));
+            assertFalse(response.body().contains(excluded));
+            String exported = pdf(web, "/clients/saccos/print.pdf" + params);
+            assertTrue(exported.contains(selected.replace(" ", "")));
+            assertFalse(exported.contains(excluded.replace(" ", "")));
         }
-        var all =
-                web.send(
-                        request("/clients/saccos?financialYearId=1").GET().build(),
-                        HttpResponse.BodyHandlers.ofString());
-        var link =
-                java.util.regex.Pattern.compile("<a[^>]*data-table-export=\"payment\"[^>]*>")
-                        .matcher(all.body());
-        assertTrue(link.find());
-        assertTrue(link.group().contains("hidden"));
     }
 
     @Test
-    void clientPaymentChoicesAreLocalizedAcrossNativeRegistersReportsAndForms() throws Exception {
+    void clientOperationalStatusChoicesAreLocalizedInTheSharedEditForm() throws Exception {
         var web = browser("admin@fcms.local", "ChangeMe123!");
-        for (String category : List.of("saccos", "amcos", "unions", "microfinance", "others"))
-            for (String suffix : List.of("?view=list&", "?view=revenue&", "/new?"))
-                for (String lang : List.of("en", "sw")) {
-                    String path = "/clients/" + category + suffix + "lang=" + lang;
-                    var response =
-                            web.send(
-                                    request(path).GET().build(),
-                                    HttpResponse.BodyHandlers.ofString());
-                    assertEquals(200, response.statusCode(), path);
-                    var choices =
-                            java.util.regex.Pattern.compile(
-                                            "<select[^>]*name=\"paymentStatusId\"[^>]*>(.*?)</select>",
-                                            java.util.regex.Pattern.DOTALL)
-                                    .matcher(response.body());
-                    assertTrue(choices.find(), path);
-                    assertTrue(
-                            choices.group(1).contains(lang.equals("sw") ? "Imelipwa" : "Paid"),
-                            path);
-                    assertTrue(
-                            choices.group(1).contains(lang.equals("sw") ? "Haijalipwa" : "Unpaid"),
-                            path);
-                    assertFalse(choices.group(1).matches("(?s).*?>\\s*PAID\\s*</option>.*"), path);
-                }
+        for (String lang : List.of("en", "sw")) {
+            String path = "/clients/saccos/" + client + "/edit?lang=" + lang;
+            var response = web.send(request(path).GET().build(), HttpResponse.BodyHandlers.ofString());
+            assertEquals(200, response.statusCode(), path);
+            var choices = java.util.regex.Pattern.compile(
+                            "<select[^>]*name=\"operationalStatus\"[^>]*>(.*?)</select>",
+                            java.util.regex.Pattern.DOTALL)
+                    .matcher(response.body());
+            assertTrue(choices.find(), path);
+            assertTrue(choices.group(1).contains(lang.equals("sw") ? "Hai" : "Active"), path);
+            assertTrue(choices.group(1).contains(lang.equals("sw") ? "Isiyotumika" : "Inactive"), path);
+            assertFalse(response.body().contains("name=\"paymentStatusId\""), path);
+        }
     }
 
     @Test

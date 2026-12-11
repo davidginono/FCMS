@@ -30,10 +30,12 @@ public class ReportPdfRenderer {
     }
 
     public byte[] voucher(VoucherStationery.Source source) {
-        return render(
-                false,
-                (document, writer, font) ->
-                        new VoucherStationery(document, writer, font, source).write());
+        if (!renders.tryAcquire()) throw new IllegalArgumentException("error.exportBusy");
+        try {
+            return VoucherStationery.render(source);
+        } finally {
+            renders.release();
+        }
     }
 
     private interface Content {

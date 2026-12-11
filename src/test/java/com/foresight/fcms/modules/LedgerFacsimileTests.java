@@ -90,12 +90,6 @@ class LedgerFacsimileTests {
         assertEquals("Bulk Sms Profit: 90.00", bulk.preface().getLast().text());
         assertTrue(bulk.rows().getFirst().get(4).contains("#1"));
         assertTrue(bulk.rows().getLast().get(4).contains("#3"));
-        var cloud =
-                service().document(LedgerKind.CLOUD, source(), new RegisterQuery(), Locale.ENGLISH);
-        assertEquals(List.of(10f, 40f, 70f, 70f), cloud.widths());
-        assertEquals(List.of("Total Balance:", "90.00"), cloud.totals().getFirst().cells());
-        assertEquals(2, cloud.notes().size());
-        assertTrue(cloud.notes().getFirst().contains("SOURCE-3"));
         assertThrows(
                 UnsupportedOperationException.class, () -> bulk.rows().getFirst().add("altered"));
     }
@@ -126,7 +120,7 @@ class LedgerFacsimileTests {
                 var reader = new PdfReader(bytes);
                 assertEquals(1, reader.getNumberOfPages());
                 assertEquals(
-                        kind == LedgerKind.CLOUD ? 595.28 : 841.89,
+                        841.89,
                         reader.getPageSize(1).getWidth(),
                         .01);
                 String text = new PdfTextExtractor(reader).getTextFromPage(1);
@@ -134,8 +128,7 @@ class LedgerFacsimileTests {
                 assertTrue(text.contains("2026-11-04 12:10:11 EAT | TZS"));
                 assertTrue(text.contains("100.35"));
                 assertTrue(text.contains("10.35"));
-                if (kind == LedgerKind.CLOUD) assertTrue(text.contains(display.pageLabel() + " 1"));
-                else assertTrue(text.contains("SOURCE-3"));
+                assertTrue(text.contains("SOURCE-3"));
                 if (kind != LedgerKind.PETTY) assertTrue(text.contains("90.00"));
                 else assertTrue(text.contains("900.00"));
                 reader.close();
@@ -240,7 +233,7 @@ class LedgerFacsimileTests {
                         pdf.render(
                                 service()
                                         .document(
-                                                LedgerKind.CLOUD,
+                                                LedgerKind.PETTY,
                                                 empty,
                                                 new RegisterQuery(),
                                                 Locale.ENGLISH)));
@@ -255,7 +248,7 @@ class LedgerFacsimileTests {
                         0,
                         Instant.EPOCH);
         var document =
-                service().document(LedgerKind.CLOUD, tooMany, new RegisterQuery(), Locale.ENGLISH);
+                service().document(LedgerKind.PETTY, tooMany, new RegisterQuery(), Locale.ENGLISH);
         assertEquals(
                 "error.narrowReport",
                 assertThrows(IllegalArgumentException.class, () -> pdf.render(document))

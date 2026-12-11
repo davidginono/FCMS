@@ -60,7 +60,7 @@ public class SourcePostingService {
                       when s.source_date<b.opening_date then 'OPENING_COVERED'
                       when j.state in ('DRAFT','SUBMITTED','REJECTED','POSTED') then j.state
                       when s.reverses_id is not null and o.source_date>=b.opening_date and oj.state is distinct from 'POSTED' then 'WAITING_ORIGINAL'
-                      when not exists(select 1 from gl_periods where s.source_date between starts_on and ends_on) then 'PERIOD_REQUIRED'
+                      when not exists(select 1 from gl_periods where state in ('OPEN','CLOSED') and s.source_date between starts_on and ends_on) then 'PERIOD_REQUIRED'
                       when not exists(select 1 from gl_periods where state='OPEN' and s.source_date between starts_on and ends_on) then 'PERIOD_CLOSED'
                       when s.reverses_id is not null and o.source_date>=b.opening_date then 'READY'
                       when m.eligible_count=0 then 'UNMAPPED' else 'READY' end coverage
@@ -187,6 +187,7 @@ public class SourcePostingService {
 
     @Transactional
     public long prepare(String kind, long id, @jakarta.validation.Valid SourcePreparationForm f) {
+        if("LEDGER_CLOUD".equals(kind)) throw new IllegalArgumentException("error.missing");
         var actor = access.require("accounting.write");
         readAccess();
         SourceBindingService.requireEvidence(f.getEvidenceReference());

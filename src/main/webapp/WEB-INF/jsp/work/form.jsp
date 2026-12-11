@@ -1,8 +1,8 @@
 <%@ page contentType="text/html; charset=UTF-8" pageEncoding="UTF-8" %>
-<%@ include file="/WEB-INF/jsp/shared/header.jspf" %>
+<%@ include file="header.jspf" %>
 <div class="app-page-header">
 <h1 class="app-page-title">
-<spring:message code="${kind.title}" />
+<spring:message code="work.${formAction == baseUrl ? 'create' : 'edit'}.${kind.name()}" />
 </h1>
 </div>
 <c:url var="saveUrl" value="${formAction}" />
@@ -38,7 +38,18 @@
 </c:if>
 <c:if test="${kind.name()!='TASK' and not (kind.name()=='REPORT' and permissions.contains('staff-report.assign'))}"><form:hidden path="ownerId"/></c:if>
 <c:if test="${kind.name()!='LEAVE'}">
-<c:choose><c:when test="${permissions.contains('client.read') or permissions.contains('client.lookup')}">
+<c:choose><c:when test="${kind.name()=='REPORT' and (permissions.contains('client.read') or permissions.contains('client.lookup'))}">
+<div class="fcms-field">
+<label for="clientKey"><spring:message code="common.client"/></label>
+<select id="clientKey" name="clientKey" data-choice-url="${pageContext.request.contextPath}/lookups/activity-clients">
+<option value=""></option>
+<c:forEach items="${activityClients}" var="option">
+<option value="<c:out value='${option.id()}'/>" ${selectedClientKey eq option.id() ? 'selected' : ''}><c:out value="${option.getLabel()}"/></option>
+</c:forEach>
+</select>
+<form:errors path="clientKey" cssClass="fcms-error"/>
+</div>
+</c:when><c:when test="${kind.name()=='TASK' and (permissions.contains('client.read') or permissions.contains('client.lookup'))}">
 <div class="fcms-field">
 <label for="clientId">
 <spring:message code="common.client" />
@@ -55,7 +66,7 @@
 </form:select>
 <form:errors path="clientId" cssClass="fcms-error" />
 </div>
-</c:when><c:otherwise><form:hidden path="clientId"/></c:otherwise></c:choose>
+</c:when><c:otherwise><form:hidden path="clientId"/><form:hidden path="clientKey"/></c:otherwise></c:choose>
 <c:choose>
 <c:when test="${kind.name()=='REPORT'}">
 <div class="fcms-field">
@@ -72,14 +83,22 @@
 </form:select>
 <form:errors path="workType" cssClass="fcms-error" />
 </div>
-<div class="fcms-field" data-team-picker data-team-owner="${form.ownerId}">
-<label for="participantChoice"><spring:message code="common.staff"/></label>
+<noscript data-native-team>
+<div class="fcms-field">
+<label for="nativeParticipants"><spring:message code="work.team"/></label>
+<select id="nativeParticipants" name="participants" multiple>
+<c:forEach items="${staff}" var="option"><option value="${option.id()}" ${form.participants.contains(option.id()) ? 'selected' : ''}><c:out value="${option.name()}"/></option></c:forEach>
+</select>
+</div>
+</noscript>
+<div class="fcms-field" hidden data-team-picker data-team-owner="${form.ownerId}">
+<label for="participantChoice"><spring:message code="work.team"/></label>
 <div class="fcms-choice-row"><select id="participantChoice" data-choice-url="${pageContext.request.contextPath}/lookups/staff"><option value=""></option>
 <c:forEach items="${staff}" var="option"><option value="${option.id()}"><c:out value="${option.name()}"/></option></c:forEach>
 </select><button type="button" class="app-btn btn-neutral" data-team-add><spring:message code="common.add"/></button></div>
-<div class="fcms-checks" data-team-members><c:forEach items="${selectedStaff}" var="person"><label><form:checkbox path="participants" value="${person.id()}"/><c:out value="${person.name()}"/></label></c:forEach></div>
-<form:errors path="participants" cssClass="fcms-error"/>
+<div class="fcms-checks" data-team-members><c:forEach items="${selectedStaff}" var="person"><label><form:checkbox path="participants" value="${person.id()}" disabled="true"/><c:out value="${person.name()}"/></label></c:forEach></div>
 </div>
+<form:errors path="participants" cssClass="fcms-error"/>
 </c:when>
 <c:otherwise>
 <div class="fcms-field">
@@ -92,6 +111,13 @@
 </c:otherwise>
 </c:choose>
 </c:if>
+<c:choose><c:when test="${kind.name()=='REPORT' and (formAction == baseUrl or dailyEntry or not empty form.activityDate)}">
+<div class="fcms-field">
+<label for="activityDate"><spring:message code="work.activityDate"/></label>
+<form:input id="activityDate" path="activityDate" type="date" required="required"/>
+<form:errors path="activityDate" cssClass="fcms-error"/>
+</div>
+</c:when><c:otherwise>
 <div class="fcms-field">
 <label for="startAt">
 <spring:message code="work.start" />
@@ -106,9 +132,10 @@
 <form:input id="endAt" path="endAt" type="datetime-local" />
 <form:errors path="endAt" cssClass="fcms-error" />
 </div>
+</c:otherwise></c:choose>
 <div class="fcms-field">
 <label for="description">
-<spring:message code="common.description" />
+<spring:message code="${kind.name()=='REPORT' ? 'work.activity' : 'common.description'}" />
 </label>
 <form:textarea id="description" path="description" />
 <form:errors path="description" cssClass="fcms-error" />
