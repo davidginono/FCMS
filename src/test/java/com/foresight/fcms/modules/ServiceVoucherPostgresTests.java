@@ -205,24 +205,29 @@ class ServiceVoucherPostgresTests {
     @Autowired com.foresight.fcms.catalog.CatalogService catalog;
 
     @Test
-    void servicesSortByTheDisplayedNameInEachLanguage() {
+    void catalogRegistersSortByTheDisplayedNameInEachLanguage() {
         actor(MAKER);
         db.update("""
-                insert into fcms_catalog(kind,name_en,name_sw) values
-                ('SERVICE','Register test A','Jaribio Z'),('SERVICE','Register test Z','Jaribio A')
+                insert into fcms_catalog(kind,name_en,name_sw,slug,prefix) values
+                ('SERVICE','Register test A','Jaribio Z',null,null),
+                ('SERVICE','Register test Z','Jaribio A',null,null),
+                ('TYPE','Register test A','Jaribio Z','register-test-a','RTA'),
+                ('TYPE','Register test Z','Jaribio A','register-test-z','RTZ')
                 """);
         var query = new com.foresight.fcms.shared.dto.RegisterQuery();
         query.setSearch("Register test");
         query.setSort("name");
-        query.setDirection("asc");
         var sw = Locale.forLanguageTag("sw-TZ");
-        assertEquals(List.of("Register test A","Register test Z"), catalog.list("SERVICE",query,Locale.ENGLISH)
-                .rows().stream().map(row -> row.label(Locale.ENGLISH)).toList());
-        assertEquals(List.of("Jaribio A","Jaribio Z"), catalog.list("SERVICE",query,sw)
-                .rows().stream().map(row -> row.label(sw)).toList());
-        query.setDirection("desc");
-        assertEquals(List.of("Jaribio Z","Jaribio A"), catalog.list("SERVICE",query,sw)
-                .rows().stream().map(row -> row.label(sw)).toList());
+        for (String kind : List.of("TYPE", "SERVICE")) {
+            query.setDirection("asc");
+            assertEquals(List.of("Register test A","Register test Z"), catalog.list(kind,query,Locale.ENGLISH)
+                    .rows().stream().map(row -> row.label(Locale.ENGLISH)).toList());
+            assertEquals(List.of("Jaribio A","Jaribio Z"), catalog.list(kind,query,sw)
+                    .rows().stream().map(row -> row.label(sw)).toList());
+            query.setDirection("desc");
+            assertEquals(List.of("Jaribio Z","Jaribio A"), catalog.list(kind,query,sw)
+                    .rows().stream().map(row -> row.label(sw)).toList());
+        }
     }
     @Autowired com.foresight.fcms.report.service.ServiceCollectionReport collections;
 
