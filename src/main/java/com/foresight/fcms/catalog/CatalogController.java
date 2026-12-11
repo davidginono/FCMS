@@ -37,8 +37,9 @@ public class CatalogController {
         m.addAttribute("catalogTitle","catalog."+section);
     }
     @GetMapping
-    String list(@PathVariable String section,@ModelAttribute("query") RegisterQuery q,Model m) {
-        m.addAttribute("records",catalog.list(kind(section),q)); return "catalog/register";
+    String list(@PathVariable String section,@ModelAttribute("query") RegisterQuery q,Locale locale,Model m) {
+        if ("services".equals(section) && "nameSw".equals(q.getSort())) q.setSort("name");
+        m.addAttribute("records",catalog.list(kind(section),q,locale)); return "catalog/register";
     }
     private CatalogService.Definition definition(String section,long id) {
         var d=catalog.get(id);

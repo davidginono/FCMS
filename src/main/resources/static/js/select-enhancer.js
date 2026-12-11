@@ -102,8 +102,11 @@
             const selectedOption = options[select.selectedIndex] || options.find(function (option) {
                 return option.selected;
             }) || options[0] || null;
-            const selectedLabel = selectedOption ? selectedOption.textContent.trim() : '';
-            const placeholderSelected = selectedOption != null && selectedOption.value === '' && !select.value && selectedOption.dataset.emptyOption !== 'true';
+            const selectedLabel = select.multiple
+                ? options.filter(option => option.selected).map(option => option.textContent.trim()).join(', ')
+                : selectedOption?.textContent.trim() || '';
+            const placeholderSelected = select.multiple ? !selectedLabel :
+                selectedOption != null && selectedOption.value === '' && !select.value && selectedOption.dataset.emptyOption !== 'true';
             const query = (state.search?.value || '').trim().toLocaleLowerCase();
             const visibleOptions = state.loading ? [] : options.filter(function (option) {
                 return !option.hidden && option.dataset.placeholder !== 'true'
@@ -169,9 +172,13 @@
                     if (item.disabled || state.loading || !option.isConnected || option.closest('select') !== select) {
                         return;
                     }
+                    if (select.multiple) {
+                        option.selected = !option.selected;
+                        dispatchSelectionEvents(select);
+                        state.list.querySelector('[data-option-index="' + index + '"]')?.focus({ preventScroll: true });
+                        return;
+                    }
                     select.value = option.value;
-                    state.wrapper.classList.remove('neo-select--invalid');
-                    renderEnhancedSelect(select);
                     dispatchSelectionEvents(select);
                     closeEnhancedSelect(state);
                     state.button.focus({ preventScroll: true });
@@ -250,12 +257,17 @@
                 return;
             }
             closeAllEnhancedSelects(state);
+            if (state.select.multiple && state.search?.value) {
+                state.search.value = '';
+                renderEnhancedSelect(state.select);
+            }
             state.wrapper.classList.add('neo-select--open');
             state.button.setAttribute('aria-expanded', 'true');
             state.menu.classList.add('is-open');
             state.menu.hidden = false;
             selectOpen(state);
             window.requestAnimationFrame(function () {
+                if (state.menu.hidden) return;
                 positionMenu(state);
                 if (state.search) state.search.focus({preventScroll:true});
                 else focusOption(state, 'selected');
@@ -274,9 +286,10 @@
         }
 
         function enhanceSelect(select) {
-            if (!select || select.dataset.neoEnhanced === 'true' || select.multiple || select.size > 1 || select.closest('.neo-select') || select.type === 'hidden' || select.dataset.nativeSelect === 'true') {
+            if (!select || select.dataset.neoEnhanced === 'true' || select.closest('.neo-select') || select.type === 'hidden' || select.dataset.nativeSelect === 'true') {
                 return;
             }
+            if (select.multiple ? select.dataset.multiselect !== 'true' : select.size > 1) return;
 
             const wrapper = document.createElement('div');
             wrapper.className = 'neo-select';
@@ -320,6 +333,13 @@
                 menu: menu, list: list, loading: false
             };
             enhancedStates.set(select, state);
+            if (select.multiple) {
+                list.setAttribute('aria-multiselectable', 'true');
+                list.setAttribute('aria-required', String(select.required));
+                state.buttonText.id = list.id + '-value';
+                button.setAttribute('aria-describedby', state.buttonText.id);
+                select.form?.addEventListener('reset', () => queueMicrotask(() => renderEnhancedSelect(select)));
+            }
             menu.addEventListener('keydown', event => {
                 if (event.key === 'Tab') {closeEnhancedSelect(state);button.focus();}
             });
@@ -401,7 +421,7 @@
             globalHandlersBound = true;
 
             document.addEventListener('click', function (event) {
-                if (!event.target.closest('.neo-select') && !event.target.closest('[data-neo-select-menu="true"]')) {
+                if (!event.composedPath().some(node => node.matches?.('.neo-select,[data-neo-select-menu="true"]'))) {
                     closeAllEnhancedSelects();
                 }
             });

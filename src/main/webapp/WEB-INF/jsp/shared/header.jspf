@@ -22,16 +22,16 @@
     <script defer data-workspace-navigation src="<c:url value='/js/workspace-navigation.js?v=20261117-create-feedback1'/>"></script>
     <script defer src="${appJsUrl}"></script>
 <script defer src="<c:url value='/js/client-print-preview.js?v=20261201-native'/>"></script>
-<link rel="stylesheet" href="<c:url value='/css/resource-table.css?v=register-20261211' />">
+<link rel="stylesheet" href="<c:url value='/css/resource-table.css?v=register-20261211b' />">
 <link rel="stylesheet" href="<c:url value='/css/ui-loading.css?v=20261117-business-workspaces1' />">
 <link rel="stylesheet" href="<c:url value='/css/select-enhancer.css?v=fcms-modules-20261103-accounting1' />">
 <link rel="stylesheet" href="<c:url value='/css/resource-details.css?v=20261206-actions1'/>">
 <script defer src="<c:url value='/js/resource-details.js?v=20261206-actions1'/>"></script>
 <script defer src="<c:url value='/js/resource-table.js?v=register-20261211' />"></script>
 <script defer src="<c:url value='/js/ui-loading.js?v=20261117-business-workspaces1' />"></script>
-<script defer src="<c:url value='/js/select-enhancer.js?v=20261118-split2' />"></script>
+<script defer src="<c:url value='/js/select-enhancer.js?v=20261211-multiselect' />"></script>
 <script defer src="<c:url value='/js/resource-split-view.js?v=20261201-details1' />"></script>
-<link rel="stylesheet" href="<c:url value='/css/workspaces.css?v=overview-1' />">
+<link rel="stylesheet" href="<c:url value='/css/workspaces.css?v=20261211-service-selector' />">
 <script defer src="<c:url value='/js/modal-workspace.js?v=20261103-modal2'/>"></script>
 <script defer src="<c:url value='/js/live-search.js?v=fcms-modules-20261103-accounting1' />"></script><script defer src="<c:url value='/js/choice-loader.js?v=20261201-staff' />"></script><link rel="stylesheet" href="<c:url value='/css/date-controls.css?v=20261103'/>"><script defer src="<c:url value='/js/date-controls.js?v=20261103'/>"></script><link rel="stylesheet" href="<c:url value='/css/console-shell.css?v=20261120-sidebar-motion'/>"><script defer src="<c:url value='/js/shell-navigation.js?v=overview-1'/>"></script><link rel="stylesheet" href="<c:url value='/css/notifications.css?v=20261117-cloudscape-notices1'/>">
 </head>

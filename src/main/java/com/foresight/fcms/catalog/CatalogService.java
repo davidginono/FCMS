@@ -59,10 +59,11 @@ public class CatalogService {
         return db.query("select * from fcms_catalog where kind='TYPE' and slug=?",DEFINITION,slug)
                 .stream().findFirst().orElseThrow(()->new IllegalArgumentException("error.missing"));
     }
-    public RegisterPage<Definition> list(String kind,RegisterQuery q) {
+    public RegisterPage<Definition> list(String kind,RegisterQuery q,Locale locale) {
         readAccess();
+        String nameColumn = "SERVICE".equals(kind) && "sw".equals(locale.getLanguage()) ? "name_sw" : "name_en";
         return RegisterPage.of(db.query("select * from fcms_catalog where kind=? and (lower(name_en) like ? escape '!' or lower(name_sw) like ? escape '!') order by "
-                +q.order(Map.of("name","name_en","nameSw","name_sw","active","active","prefix","prefix"))+" limit ? offset ?",
+                +q.order(Map.of("name",nameColumn,"nameSw","name_sw","active","active","prefix","prefix"))+" limit ? offset ?",
                 DEFINITION,kind,q.pattern(),q.pattern(),q.getSize()+1,q.offset()),q);
     }
     public Map<String,String> salesTypes(boolean invoice,Locale locale) {

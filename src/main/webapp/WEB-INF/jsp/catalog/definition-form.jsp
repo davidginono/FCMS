@@ -2,7 +2,21 @@
 <%@ include file="/WEB-INF/jsp/shared/header.jspf" %>
 <div class="app-page-header"><h1 class="app-page-title"><spring:message code="${catalogKind eq 'SERVICE' ? (empty id ? 'catalog.createService' : 'catalog.editService') : catalogTitle}"/></h1></div>
 <c:set var="cancelUrl" value="${baseUrl}"/><c:url var="actionUrl" value="${formAction}"/><form:form action="${actionUrl}" modelAttribute="form" cssClass="fcms-form client-profile-form" data-resource-form-page="true" data-resource-create="true"><form:hidden path="revision"/><form:hidden path="requestKey"/><form:errors path="requestKey" cssClass="fcms-error"/><section class="erp-resource-section"><h2><spring:message code="${catalogTitle}"/></h2><div class="fcms-section-body client-profile-fields">
-<div class="fcms-field"><label for="nameEn"><spring:message code="catalog.nameEn"/></label><form:input path="nameEn" maxlength="100" required="required"/><form:errors path="nameEn" cssClass="fcms-error"/></div><div class="fcms-field"><label for="nameSw"><spring:message code="catalog.nameSw"/></label><form:input path="nameSw" maxlength="100" required="required"/><form:errors path="nameSw" cssClass="fcms-error"/></div><c:choose><c:when test="${catalogKind eq 'TYPE'}"><div class="fcms-field"><label for="prefix"><spring:message code="catalog.prefix"/></label><form:input path="prefix" maxlength="12" pattern="[A-Z][A-Z0-9]{0,11}" readonly="${not empty id}" required="required"/><form:errors path="prefix" cssClass="fcms-error"/></div></c:when><c:otherwise><div class="fcms-field"><label for="typeIds"><spring:message code="catalog.typeIds"/></label><form:select path="typeIds" multiple="multiple" required="required"><c:forEach items="${types}" var="type"><form:option value="${type.id()}" label="${type.label(pageContext.response.locale)}"/></c:forEach></form:select><form:errors path="typeIds" cssClass="fcms-error"/></div></c:otherwise></c:choose><c:if test="${not empty id}"><div class="fcms-field"><label class="fcms-check-label" for="active"><form:checkbox path="active"/> <spring:message code="catalog.active"/></label><form:errors path="active" cssClass="fcms-error"/></div></c:if></div></section><c:if test="${catalogKind eq 'SERVICE'}">
+<div class="fcms-field"><label for="nameEn"><spring:message code="catalog.nameEn"/></label><form:input path="nameEn" maxlength="100" required="required"/><form:errors path="nameEn" cssClass="fcms-error"/></div><div class="fcms-field"><label for="nameSw"><spring:message code="catalog.nameSw"/></label><form:input path="nameSw" maxlength="100" required="required"/><form:errors path="nameSw" cssClass="fcms-error"/></div><c:choose><c:when test="${catalogKind eq 'TYPE'}"><div class="fcms-field"><label for="prefix"><spring:message code="catalog.prefix"/></label><form:input path="prefix" maxlength="12" pattern="[A-Z][A-Z0-9]{0,11}" readonly="${not empty id}" required="required"/><form:errors path="prefix" cssClass="fcms-error"/></div></c:when><c:otherwise>
+<div class="fcms-field">
+    <label for="typeIds"><spring:message code="catalog.typeIds"/></label>
+    <spring:message code="status.INACTIVE" var="inactiveTypeLabel"/>
+    <form:select path="typeIds" multiple="multiple" required="required" data-multiselect="true" data-searchable="true">
+        <c:forEach items="${types}" var="type">
+            <c:set var="typeName" value="${type.label(pageContext.response.locale)}"/>
+            <form:option value="${type.id()}" htmlEscape="true"
+                         label="${type.active() ? typeName : typeName.concat(' · ').concat(inactiveTypeLabel)}"
+                         disabled="${not type.active() and not form.typeIds.contains(type.id())}"/>
+        </c:forEach>
+    </form:select>
+    <form:errors path="typeIds" cssClass="fcms-error"/>
+</div>
+</c:otherwise></c:choose><c:if test="${not empty id}"><div class="fcms-field"><label class="fcms-check-label" for="active"><form:checkbox path="active"/> <spring:message code="catalog.active"/></label><form:errors path="active" cssClass="fcms-error"/></div></c:if></div></section><c:if test="${catalogKind eq 'SERVICE'}">
 <section class="erp-resource-section" data-service-editor><h2><spring:message code="catalog.serviceFields"/></h2>
 <div class="fcms-section-body">
 <form:errors path="fields" cssClass="fcms-error"/>

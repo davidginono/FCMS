@@ -38,7 +38,11 @@
 .aws-console .resource-table-page-number { min-width:24px; text-align:center; font-weight:700; color:#16191f; font-variant-numeric:tabular-nums; }
 .aws-console .resource-table-icon svg,.aws-console .resource-table-page svg { width:16px; height:16px; flex:none; }
 .aws-console [data-resource-table] .resource-table-actions .resource-table-icon { padding:4px 9px; order:-1; }
-.aws-console .resource-table-preferences-button { border:0 !important; border-left:1px solid #d5dbdb !important; border-radius:0 !important; background:transparent !important; padding:5px 8px 5px 12px; min-width:32px; min-height:28px; }
+.aws-console .resource-table-utilities > .resource-table-preferences-button {
+    display:inline-flex; align-items:center; justify-content:center; min-width:32px; min-height:32px; padding:5px;
+    border:0!important; box-shadow:none!important; background:transparent!important;
+}
+.aws-console .resource-table-utilities > .resource-table-preferences-button:is(:hover,:focus-visible) { color:#0972d3; }
 .aws-console [data-resource-table] > .erp-table-scroll { width:100%; min-width:0; max-width:100%; overflow:auto; }
 .aws-console [data-resource-table] .erp-table { width:100%; }
 .aws-console [data-resource-table] .erp-table thead { background:#fafafa !important; }

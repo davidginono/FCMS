@@ -96,7 +96,7 @@ All three use the existing ResourceFeedback nonce contract and shared live-form 
 
 | Command | Successful destination | Recoverable failure |
 | --- | --- | --- |
-| POST `/catalog/{client-types,services}` | Corresponding catalog register, destination-bound Flashbar and link to the new definition | Definition form retains both names, the client-type prefix or eligible types and all ordered service account fields, fee confirmations and main fee selections. Services may be saved as Setup required before their reports are enabled. A duplicate name or prefix identifies the field. |
+| POST `/catalog/{client-types,services}` | Corresponding catalog register, destination-bound Flashbar and link to the new definition | Definition form retains both names, the client-type prefix or the selected registered client types, and all ordered service account fields, fee confirmations and main fee selections. Services may be saved as Setup required before their reports are enabled. A duplicate name or prefix identifies the field. |
 | POST `/catalog/client-types/{id}/fields` | Owning definition with its field collections | Field form retains scope, type, names, choices, requirement and revision. A stale definition must be refreshed. |
 | POST `/clients/type-{n}` | Type's register with the created year when available, persistent Flashbar and profile link | Shared client profile form retains common fields, configured attributes and private contract control. |
 | POST `/accounting/vouchers/{receipts,payments,journals}` with configured entries | Existing voucher register, draft or submitted outcome | The original voucher form retains the number, selected client, request key and indexed allocations. Independent posting determines when movements appear in reports. |
